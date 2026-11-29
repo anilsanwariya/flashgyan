@@ -40,6 +40,7 @@ import { indexRows, type TopicIndex } from "@/lib/ca-index";
 import { pickRadar, reasonText, type RadarSettings } from "@/lib/ca-radar";
 import { indiaTally, isRajasthan, sortMedals, type MedalTally } from "@/lib/ca-medals";
 import {
+  phoneCoverHtml,
   COVER_CSS,
   COVER_FONTS,
   adPageHtml,
@@ -696,33 +697,13 @@ figcaption, .img-side figcaption, .img-row figcaption { font-size: 10pt; color: 
 .bi li, .mcq li, .rev tr, .radar-list li { break-inside: avoid; }
 .mcq { break-inside: auto; }
 .watermark span { font-size: 54pt; }
-/* The cover, fitted to the phone page. */
+/* The cover (its own poster design, phoneCoverHtml) on a full phone page. */
 @page full { size: 105mm 187mm; margin: 0; }
 .cover { width: 105mm; height: 187mm; }
-.cover-logos { padding: 5mm 6mm 3mm; }
-.cover-hero { padding: 6mm 6mm 5mm !important; margin: 0 !important; border-radius: 0 0 4mm 4mm !important; }
-.cover .eyebrow { font-size: 8.5pt; }
-.cover h1 { font-size: 26pt; max-width: none; }
-.cover .date-pill { font-size: 10pt; }
-.cover .stats { display: grid !important; grid-template-columns: repeat(4, 1fr); gap: 2mm; }
 .cover .stats > div { padding: 2mm !important; min-width: 0; }
 .cover .stats b { font-size: 15pt; }
 .cover .stats span { font-size: 8pt; }
-.cover-body { padding: 4mm 6mm 2mm !important; margin: 0 !important; }
-.cover-h { font-size: 9.5pt; margin-bottom: 2mm; }
-.hl-grid { display: block !important; }
-.hl { margin-bottom: 2mm; padding: 2mm 3mm !important; }
-.hl-cat { font-size: 8.5pt; }
-.hl-hi, .hl-en { font-size: 11pt; line-height: 1.4; }
-.toc { display: block !important; columns: 1 !important; }
-.toc-row { font-size: 10.5pt; padding: 1mm 0 !important; }
-.cover-foot { margin: 0 6mm 11mm !important; padding: 2.5mm 4mm !important; font-size: 9pt; }
-.cover .join, .cover [class*="join"] { padding: 2.5mm 4mm !important; }
 .visual, .v-pair > * { break-inside: avoid; }
-/* The cover: title, date and counts (the stories are listed on the next
-   page, as links). */
-.cover .cover-body .cover-h, .cover .hl-grid, .cover .toc, .cover .lead { display: none !important; }
-.cover-hero { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
 /* The contents page. */
 .phone-toc { break-before: page; break-after: page; }
 .phone-toc h2 { margin: 0 0 3mm; font-size: 15pt; color: ${accent}; }
@@ -1802,10 +1783,21 @@ function renderMagazineInner(opts: {
   const look: CoverLook = cover
     ? { kind: "monthly", cover }
     : { kind: "daily", layout: dailyLayout };
-  const coverSection = coverHtml(parts, look, {
-    c: ownColor || accent,
-    c2: cover?.color2 ? safeColor(cover.color2) : DEFAULT_COLOR2,
-  });
+  // The phone edition has a poster cover of its own (no story list or
+  // counts: its contents page follows).
+  const coverSection = phone
+    ? phoneCoverHtml(
+        {
+          ...parts,
+          day: formatDate(opts.period, lang),
+          weekday: t.weekdays[new Date(`${opts.period}T00:00:00Z`).getUTCDay()],
+        },
+        { c: ownColor || accent },
+      )
+    : coverHtml(parts, look, {
+        c: ownColor || accent,
+        c2: cover?.color2 ? safeColor(cover.color2) : DEFAULT_COLOR2,
+      });
   // The back cover (an ad), after any ruled notes pages that bring it to the
   // outside of a printed issue.
   const back = adById(monthly ? design?.back_cover : s.daily_back_cover);
