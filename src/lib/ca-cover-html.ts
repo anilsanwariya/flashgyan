@@ -721,3 +721,60 @@ html[lang="hi"] .ex-head h1 { text-transform: none; }
 .rule { border-bottom: .3mm solid #cbd5e1; height: 0; }
 .notes-brand { margin-top: 4mm; font-size: 8pt; color: #94a3b8; text-align: right; }
 `;
+
+// ---------- The phone edition's cover ----------
+//
+// A poster for a phone screen (105 × 187 mm): both logos on white at the
+// top, one colour card with the tagline (each sentence on a line of its
+// own), the title, the date and weekday, and the edition; the Telegram join
+// bar at the bottom. No story list and no counts: the contents page after
+// it lists the stories.
+export function phoneCoverHtml(
+  p: CoverParts & { day: string; weekday: string },
+  colors: { c: string },
+): string {
+  const c = colors.c;
+  const lines = p.tagline
+    .split(/\s+·\s+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  // Both logos side by side; a missing one gives way to the brand's name.
+  const logo = (url: string) => (url ? `<img src="${esc(url)}" alt="" />` : "");
+  const logosHtml =
+    p.logoMain || p.logoPartner
+      ? `${logo(p.logoMain) || `<span class="pc-brand">${esc(p.brand)}</span>`}${logo(p.logoPartner)}`
+      : `<span class="pc-brand">${esc(p.brand)}</span>`;
+  return `<section class="cover phone-cover" style="--c:${c};--cd:${darken(c)};--cdd:${darken(c, 0.55)}">
+<style>
+.phone-cover { width: 105mm; height: 187mm; display: flex; flex-direction: column; background: #fff; }
+.phone-cover .pc-logos { display: flex; justify-content: space-between; align-items: center; gap: 4mm; padding: 6mm 6mm 5mm; }
+.phone-cover .pc-logos img { height: 12mm; max-width: 44mm; object-fit: contain; }
+.phone-cover .pc-logos:has(img:only-child) { justify-content: center; }
+.phone-cover .pc-brand { font-weight: 800; font-size: 14pt; color: var(--c); }
+.phone-cover .pc-hero { position: relative; flex: 1; margin: 0 4mm; border-radius: 6mm; padding: 9mm 7mm; display: flex; flex-direction: column; justify-content: center; overflow: hidden; color: #fff; background: linear-gradient(160deg, var(--c), var(--cdd)); }
+.phone-cover .pc-hero::before { content: ""; position: absolute; right: -18mm; top: -18mm; width: 60mm; height: 60mm; border-radius: 50%; background: rgba(255,255,255,.08); }
+.phone-cover .pc-hero::after { content: ""; position: absolute; left: -14mm; bottom: -22mm; width: 56mm; height: 56mm; border-radius: 50%; background: rgba(255,255,255,.06); }
+.phone-cover .pc-hero > * { position: relative; }
+.phone-cover .pc-tag { font-size: 10pt; line-height: 1.45; font-weight: 600; opacity: .92; }
+.phone-cover .pc-tag div + div { margin-top: .6mm; }
+.phone-cover h1 { margin: 5mm 0 0; font-size: 34pt; line-height: 1.08; font-weight: 800; }
+.phone-cover .pc-date { margin-top: 7mm; font-size: 17pt; font-weight: 700; }
+.phone-cover .pc-day { font-size: 11pt; opacity: .85; }
+.phone-cover .pc-edition { margin-top: 7mm; align-self: flex-start; border: 1px solid rgba(255,255,255,.55); border-radius: 99px; padding: 1.5mm 4mm; font-size: 9.5pt; font-weight: 600; }
+.phone-cover .pc-tg { margin: 5mm 4mm 11mm; }
+.phone-cover .pc-tg .cta { display: flex; align-items: center; gap: 3mm; margin: 0; width: auto; border-radius: 4mm; padding: 3.5mm 4mm; background: #f5f3ff; color: #1f2937; text-decoration: none; }
+.phone-cover .pc-tg .cta b { display: block; font-size: 10.5pt; }
+.phone-cover .pc-tg .cta span { display: block; font-size: 8.5pt; line-height: 1.35; color: #64748b; }
+.phone-cover .pc-tg .cta-handle { margin-left: auto; border-radius: 99px; padding: 2mm 4mm; background: var(--c); color: #fff; font-size: 9pt; font-weight: 700; white-space: nowrap; }
+</style>
+<div class="pc-logos">${logosHtml}</div>
+<div class="pc-hero">
+  ${lines.length ? `<div class="pc-tag">${lines.map((l) => `<div>${esc(l)}</div>`).join("")}</div>` : ""}
+  <h1>${esc(p.title)}</h1>
+  <div class="pc-date">${esc(p.day)}</div>
+  <div class="pc-day">${esc(p.weekday)}</div>
+  <div class="pc-edition">${esc(p.edition)}</div>
+</div>
+${p.ctaHtml ? `<div class="pc-tg">${p.ctaHtml}</div>` : ""}
+</section>`;
+}

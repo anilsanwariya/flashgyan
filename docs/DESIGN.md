@@ -160,7 +160,7 @@ so dark mode works.
 
 - Daily magazine, phone edition (the channel's post): story cards on phone-shaped
   pages, one story per page (taller when the story is long), the section and "n / total"
-  small at the top of each card, 12pt type; a contents page of links after the cover;
+  small at the top of each card, 12pt type; a poster cover (both logos, the tagline a line per sentence, title, date, edition, Telegram bar; no story list or counts); a contents page of links after the cover;
   visuals in one column (flow charts top to bottom); small page margins and no Exam Angle
   box on the cards; exam facts bold, a colour per section, the source last; the A4
   issue is linked in the caption.

@@ -350,7 +350,11 @@ The channel now gets a phone edition made from the same stories and the same HTM
 - **Cards:** each story is a card on a page of its own, as tall as the story needs and never
   shorter than a screen, so text is never shrunk to fit. Its section (Rajasthan, National…)
   and its number ("1 / 5") are in small letters at the top of the card.
-- **Cover and contents:** the cover keeps the title, date and counts. A contents page
+- **Cover and contents:** the phone edition has its own poster cover
+  (`phoneCoverHtml`, from 29 November 2026): both logos on white at the top; one colour
+  card with the tagline (each sentence on its own line), the title, the date and
+  weekday, and the edition; the Telegram join bar at the bottom. It has no story list
+  and no counts. Before that, the cover kept the title, date and counts. A contents page
   after it lists every story (section, number and headline) and the pages after the
   stories, each a link, and "↑" on each card links back to it. A Side Band or Top Story
   First cover is printed as Classic in the phone edition, because it doesn't fit a narrow
