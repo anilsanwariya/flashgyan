@@ -511,3 +511,35 @@ issue, the AI cost and the editor's review time go down.
 **Consequence:** migration `20261230090000_ca_item_format.sql` (safe to re-run). Until it
 runs, every story is a full story, and "Make brief" / "Add as brief" ask for the
 migration.
+
+## ADR-030: Student accounts, linked to Telegram (14 December 2026). Replaces ADR-002 for paid features
+
+**Decision:** Students can have an account (Supabase Auth), needed for paid features such
+as RAS Mains answer writing. Free study stays open without signing in, as ADR-002 says.
+- **Website:** Google, or email and password with a verification link (`/account`).
+- **Telegram mini app:** a Telegram profile can be linked to one account
+  (`profiles.user_id`). Opening the mini app signs a linked student in by itself: the
+  server checks the signed `initData`, makes a one-time sign-in token for the account
+  (`generateLink`, no email sent) and the browser trades it for a session (`verifyOtp`).
+- **Telegram-only accounts:** where a feature needs an account and the student came from
+  Telegram, "Continue with Telegram" makes one with an address that receives no mail
+  (`tg-<id>@telegram.flashgyan.com`).
+- **Connecting:** on `/account`, "Connect Telegram" links directly inside the mini app, or
+  in a browser sends a one-use bot link (`/start link_<code>`, 30 minutes, stored in
+  `bot_settings`). A Telegram-only account linked to that Telegram is **merged** into the
+  website account: its rows move (`STUDENT_TABLES` in `_shared/tg-link.ts`) and it is
+  deleted. A Telegram linked to another real account is never taken over.
+- **Admins** never sign in through Telegram: their accounts need the admin sign-in with
+  the authenticator code.
+- **Google inside Telegram:** Google refuses sign-in in in-app browsers, so there the
+  button opens `/account` in the phone's browser.
+
+**Reason:** paid features need to know who paid, across the website and Telegram, where
+most students arrive. Linking keeps one account per student without asking Telegram users
+for an email first.
+
+**Consequence:** migration `20261231090000_student_accounts.sql` (safe to re-run). Until it
+runs, nobody is signed in through Telegram and "Continue with Telegram" / "Connect
+Telegram" ask for it. Supabase Auth must allow sign-ups, with email confirmation on and
+Google enabled (see SECURITY.md). Any account passes the admin area's sign-in check, so
+every admin server function must keep its role check.

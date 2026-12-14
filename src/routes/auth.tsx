@@ -16,8 +16,8 @@ export const Route = createFileRoute("/auth")({
 
 type Mode = "signin" | "forgot" | "reset" | "mfa-verify" | "mfa-enroll";
 
-// The admin's sign-in. There is no public sign-up: admin accounts are made by
-// the project owner. A password-reset link brings the admin back here to set
+// The admin's sign-in. Admin accounts are made by the project owner; students
+// sign in on /account instead. A password-reset link brings the admin back here to set
 // a new password. After the password comes the second step: the code from an
 // authenticator app, or setting one up the first time.
 function Auth() {
@@ -98,7 +98,7 @@ function Auth() {
             : "Set a new password";
   const hint =
     mode === "signin"
-      ? "Only the admin needs to sign in. Students don't need an account."
+      ? "This sign-in is for admins. Students sign in on the Account page."
       : mode === "forgot"
         ? "Enter your admin email and we'll send you a link to set a new password."
         : mode === "mfa-verify"

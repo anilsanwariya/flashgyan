@@ -15,6 +15,7 @@ import logoAsset from "@/assets/flashgyan-logo.png";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/hooks/use-auth";
+import { TelegramAutoSignIn } from "@/hooks/use-student";
 import { isTelegramMiniApp, getTelegramWebApp } from "@/lib/telegram-env";
 import { readerStart } from "@/lib/ca-reader";
 import { analyticsHeadScripts } from "@/lib/analytics";
@@ -289,6 +290,7 @@ function RootComponent() {
       <AuthProvider>
         <TelegramExpander />
         <TelegramStartLink />
+        <TelegramAutoSignIn />
         <Outlet />
         <PwaLayer />
       </AuthProvider>
