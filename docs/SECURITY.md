@@ -9,11 +9,14 @@
 | --- | --- | --- |
 | Visitor or student | Nobody (no account) | Read published study content; use SAATHI and public endpoints within rate limits |
 | Telegram Mini App user | Telegram's signed `initData`, checked on the server with the bot token (`telegram-init-data.server.ts`) | The same as a student; recorded in `profiles` |
+| Student with an account | Supabase Auth: Google, or email and password with a verified email; in the Telegram mini app, the account linked to their Telegram (`profiles.user_id`) | Their own account (`/account`) and, later, paid features. No admin rights |
 | Telegram bot user | Telegram (`chat_id`) | Bot features; admin-only bot commands check the user |
 | Admin | Supabase Auth email and password **plus a 6-digit code from an authenticator app** (TOTP), and an `admin` row in `user_roles` | Everything in `/admin` |
 
-There is no sign-up page. The project owner creates admin accounts. Sign-ups should also be
-turned off in Supabase Auth (see **Open questions**).
+Students sign up on `/account` (since 14 December 2026, ADR-030). Admin accounts are still
+made by the project owner: an account is an admin only with an `admin` row in `user_roles`,
+so **a student account passes the admin area's sign-in check and every admin server
+function must check the role** (checked for every function on 14 December 2026).
 
 ## Rules
 
@@ -37,6 +40,15 @@ turned off in Supabase Auth (see **Open questions**).
   `delete from auth.mfa_factors where user_id = (select id from auth.users where email = '…');`
   and the admin sets up a new one at the next sign-in.
 - Never trust the browser to hide or lock a feature; check on the server.
+- **Student accounts** (`accounts.server.ts`, `_shared/tg-link.ts`):
+  - Telegram sign-in trusts only `initData` checked with the bot token on the server, then
+    makes a one-time token for the linked account; it never signs in to an admin account.
+  - Linking: the bot link code is random, used once and expires after 30 minutes; a
+    Telegram linked to another real account is never taken over; only a Telegram-only
+    account is merged and deleted.
+  - Students never write `profiles` themselves; linking runs with the service role.
+  - Telegram-only accounts have an address no mail reaches, so they sign in only through
+    Telegram and can't be disconnected from it.
 
 ### Database
 
@@ -122,10 +134,11 @@ A new public endpoint needs input validation **and** a rate limit, especially if
 3. **Lint is not checked automatically.** Since 4 November 2026 GitHub checks every pull
    request and push to `main` (type check, build, bot tests, bot start-up), but lint is left
    out until the ~4,800 existing formatting warnings are cleaned up.
-4. **Confirm that new sign-ups are turned off** in Supabase Auth settings. The website has
-   no sign-up page, but the Supabase sign-up API still accepts new accounts unless sign-ups
-   are disabled there, and any account passes the admin area's sign-in check. (The one admin
-   function that lacked an admin check, `parsePdfWithLlama`, was fixed on 4 November 2026.)
+4. **Student sign-up settings** (since 14 December 2026). In Lovable Cloud → Users →
+   Authentication settings: sign-ups **on**, email confirmation **on** (no auto-confirm),
+   Google **enabled**, and the site's `/account` address allowed as a redirect URL. Use a
+   custom email sender (SMTP) for verification and reset emails: the built-in one has a
+   low hourly limit.
 
 ## Security review, 4 November 2026
 

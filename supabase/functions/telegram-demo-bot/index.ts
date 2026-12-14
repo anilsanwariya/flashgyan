@@ -20,6 +20,7 @@ import {
   type StyleContent,
 } from "../_shared/ca-style-check.ts";
 import { parseSync, syncMessages } from "../_shared/ca-translate.ts";
+import { LINK_CODE_PREFIX, LINK_START_RE, linkResultText, linkTelegram, upsertTelegramProfile } from "../_shared/tg-link.ts";
 import { fixShortForms, type GlossaryEntry } from "../_shared/ca-hindi.ts";
 import { CHECK_PHOTO_MAX_BYTES, checkQuestionInput, pickCheckPhoto, validCheckAnswer, type CheckPhoto } from "../_shared/telegram-check-input.ts";
 import {
@@ -2210,6 +2211,30 @@ async function handleTextLegacy(chat_id: number, user_id: number, text: string, 
   else await tg("sendMessage", { chat_id, text: DEFAULT_SETTINGS.fallback_text });
 }
 
+// Links this Telegram user to the website account that made the code (one use, 30 minutes).
+// deno-lint-ignore no-explicit-any
+async function handleAccountLink(chat_id: number, from: any, code: string) {
+  const key = `${LINK_CODE_PREFIX}${code}`;
+  const { data } = await supabase.from("bot_settings").select("value").eq("key", key).maybeSingle();
+  const value = data?.value as { user_id?: string; expires_at?: string } | undefined;
+  if (!value?.user_id || !value.expires_at || Date.parse(value.expires_at) < Date.now()) {
+    await tg("sendMessage", {
+      chat_id,
+      text: "This link has expired. Open your FlashGyan account page and tap Connect Telegram again.",
+    });
+    return;
+  }
+  await supabase.from("bot_settings").delete().eq("key", key);
+  try {
+    await upsertTelegramProfile(supabase, from);
+    const result = await linkTelegram(supabase, from.id, value.user_id);
+    await tg("sendMessage", { chat_id, text: linkResultText(result) });
+  } catch (e) {
+    console.error("account link failed", e);
+    await tg("sendMessage", { chat_id, text: "Couldn't connect your account right now. Please try again." });
+  }
+}
+
 async function handleText(message: any) {
   const chat_id: number = message.chat.id;
   const chat_type: string = message.chat.type ?? "private";
@@ -2225,6 +2250,13 @@ async function handleText(message: any) {
   if (!isGroup && /^\/cancel(?:@\S+)?$/i.test(text)) {
     await supabase.from("bot_check_sessions").delete().eq("chat_id", chat_id);
     await tg("sendMessage", { chat_id, text: "Answer check cancelled. Start again any time: /check" });
+    return;
+  }
+
+  // "Connect Telegram" from the website's account page: /start link_<code>.
+  const link = !isGroup ? LINK_START_RE.exec(text) : null;
+  if (link && message.from) {
+    await handleAccountLink(chat_id, message.from, link[1]);
     return;
   }
 

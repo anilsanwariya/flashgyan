@@ -95,12 +95,15 @@ docs/                     Project documentation (this folder)
 | Notes books | admin only | `notes-*.ts` | `notes_` |
 | Telegram bot | Telegram | edge function, `bot-*.functions.ts` | `bot_` |
 | North-star count | `summary`, `mcq-result.$testId`; Admin → Practice sessions | `practice-sessions*.ts` | `practice_sessions_daily` |
+| Student accounts | `account.tsx`; Telegram auto sign-in at the root (`hooks/use-student.tsx`) | `accounts*.ts`, `_shared/tg-link.ts` (shared with the bot's `/start link_<code>`) | `profiles.user_id`, `bot_settings` (`tg_link:` codes) |
 | Admin roles, AI cost | `/admin` | `ai-usage*.ts` | `user_roles`, `ai_usage` |
 
 ## Key patterns
 
-- **Who is the user?** Students have no accounts. Study progress lives in the browser
-  (`localStorage`, `sessionStorage`). Admins sign in with Supabase Auth, password plus an
+- **Who is the user?** Free study needs no account: study progress lives in the browser
+  (`localStorage`, `sessionStorage`). Students who use paid features have an account
+  (Google or verified email on `/account`; in Telegram, the account linked to their
+  Telegram signs in by itself; ADR-030), which carries no admin rights. Admins sign in with Supabase Auth, password plus an
   authenticator-app code; admin rights come from the `user_roles` table and are checked on
   the server by `assertAdmin()` (which includes `requireAdminMfa()`) in every admin
   function. Telegram Mini App users are verified from Telegram's signed

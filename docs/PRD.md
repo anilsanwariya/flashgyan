@@ -61,9 +61,12 @@ the result page. Each session counts once; no student is identified.
 | Rajasthan Atlas | Interactive map: districts, places, themes (also from the notes: folk deities, sakas, fair calendar, painting schools), quizzes, drills, daily challenge, compare, then and now, one-page sheets, revision cards | `/atlas/...` |
 | Telegram bot | Flashcards, MCQ quizzes, daily quiz with streaks, `/ask` (SAATHI), `/answer`, `/check` (answer marking), admin-defined commands | Telegram |
 | Telegram channel | Daily current affairs magazine, quizzes, image cards | Set in Admin → Magazine settings |
+| Account | Sign in with Google or a verified email; in Telegram, signed in by itself once Telegram is connected (or "Continue with Telegram"). Needed for paid features | `/account` |
 
-Students have **no accounts** on the website. Progress is kept on their device. Inside
-the Telegram Mini App they are identified by their Telegram account.
+Free study needs **no account**: progress is kept on the device, and inside the Telegram
+Mini App students are identified by their Telegram account. Accounts (since 14 December
+2026) are for paid features such as RAS Mains answer writing; one account works on the
+website and in Telegram.
 
 ## Features: admins
 
@@ -82,7 +85,6 @@ the Telegram Mini App they are identified by their Telegram account.
 ## Out of scope for the website
 
 - Paid features and payments: these live in the Android app.
-- Student accounts and sign-up.
 - An iOS app (the homepage says "coming soon").
 
 **Owner:** confirm, and add anything else that should not be built.

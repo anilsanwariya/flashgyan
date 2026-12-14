@@ -1,0 +1,451 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowLeft, Mail, Send } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  createTelegramLink,
+  getAccount,
+  linkTelegramHere,
+  unlinkTelegram,
+} from "@/lib/accounts.functions";
+import {
+  signInWithGoogle,
+  signInWithTelegram,
+  telegramWebApp,
+  useStudentUser,
+} from "@/hooks/use-student";
+import { linkResultText } from "../../supabase/functions/_shared/tg-link.ts";
+
+export const Route = createFileRoute("/account")({
+  ssr: false,
+  head: () => ({
+    meta: [{ title: "Your account — FlashGyan" }, { name: "robots", content: "noindex" }],
+  }),
+  component: AccountPage,
+});
+
+type Mode = "signin" | "signup" | "forgot" | "reset" | "sent";
+
+const field = "h-12 rounded-2xl bg-white/60 dark:bg-black/40 backdrop-blur-xl border-border/40";
+const label = "text-xs font-bold uppercase tracking-widest text-muted-foreground";
+const primary =
+  "w-full h-12 rounded-2xl bg-primary text-primary-foreground font-bold disabled:opacity-60 active:scale-[0.98] transition-all";
+const secondary =
+  "w-full h-12 rounded-2xl border border-border/50 bg-white/60 dark:bg-black/30 font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 active:scale-[0.98] transition-all";
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
+
+// Student accounts: Google or email (verified) on the website; inside Telegram
+// the account linked to this Telegram signs in by itself.
+function AccountPage() {
+  const { loading, user } = useStudentUser();
+  return (
+    <div className="min-h-dvh flex flex-col bg-gradient-to-br from-primary/10 via-background to-secondary/10">
+      <header className="px-5 pt-6">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground/70 hover:text-foreground rounded-full h-10 px-4 bg-white/40 dark:bg-black/40 backdrop-blur-xl border border-border/30"
+        >
+          <ArrowLeft className="h-4 w-4" /> Home
+        </Link>
+      </header>
+      <main className="flex-1 grid place-items-center px-4 py-6">
+        <div className="w-full max-w-sm rounded-[32px] p-7 bg-white/50 dark:bg-black/40 backdrop-blur-3xl border border-border/30 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.15)]">
+          {loading ? (
+            <div className="mx-auto h-8 w-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+          ) : user && !recoveryLink() ? (
+            <SignedIn />
+          ) : (
+            <SignInForms />
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function recoveryLink() {
+  if (typeof window === "undefined") return false;
+  return (
+    new URLSearchParams(window.location.search).has("reset") ||
+    window.location.hash.includes("type=recovery")
+  );
+}
+
+function SignInForms() {
+  const inTelegram = Boolean(telegramWebApp());
+  const [mode, setMode] = useState<Mode>(() => (recoveryLink() ? "reset" : "signin"));
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") setMode("reset");
+    });
+    // Opened from Telegram's "Continue with Google": go straight to Google.
+    if (!inTelegram && new URLSearchParams(window.location.search).has("google")) {
+      signInWithGoogle().catch((e) => toast.error(errText(e)));
+    }
+    return () => sub.subscription.unsubscribe();
+  }, [inTelegram]);
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const onSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      if (mode === "signup") {
+        const { error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo: `${window.location.origin}/account`,
+            data: { full_name: name.trim() || null },
+          },
+        });
+        if (error) throw error;
+        setMode("sent");
+      } else if (mode === "forgot") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${window.location.origin}/account?reset=1`,
+        });
+        if (error) throw error;
+        toast.success("If that email has an account, a reset link is on its way.");
+        setMode("signin");
+      } else if (mode === "reset") {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        toast.success("Password changed");
+        window.history.replaceState(null, "", "/account");
+        setMode("signin");
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) {
+          throw new Error(
+            /confirm/i.test(error.message)
+              ? "Please verify your email first: open the link we sent you."
+              : error.message,
+          );
+        }
+      }
+    });
+  };
+
+  if (mode === "sent") {
+    return (
+      <div className="text-center">
+        <Mail className="mx-auto h-10 w-10 text-primary" />
+        <h1 className="mt-3 text-xl font-extrabold">Check your email</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          We sent a link to <b>{email}</b>. Open it to verify your email and you're in.
+        </p>
+        <button type="button" className={`${secondary} mt-6`} onClick={() => setMode("signin")}>
+          Back to sign in
+        </button>
+      </div>
+    );
+  }
+
+  const titles: Record<Exclude<Mode, "sent">, string> = {
+    signin: "Sign in",
+    signup: "Create your account",
+    forgot: "Reset your password",
+    reset: "Set a new password",
+  };
+
+  return (
+    <div>
+      <h1 className="text-2xl font-extrabold tracking-tight">{titles[mode]}</h1>
+      <p className="mt-1.5 text-sm text-muted-foreground">
+        {mode === "signin" || mode === "signup"
+          ? "Your account keeps your answer writing plans, copies and feedback in one place, on the website and in Telegram."
+          : mode === "forgot"
+            ? "Enter your email and we'll send you a link to set a new password."
+            : "Choose a new password."}
+      </p>
+
+      {(mode === "signin" || mode === "signup") && (
+        <div className="mt-6 space-y-3">
+          {inTelegram && (
+            <button
+              type="button"
+              disabled={busy}
+              className={primary}
+              onClick={() =>
+                void run(async () => {
+                  if (!(await signInWithTelegram(true)))
+                    throw new Error("Couldn't sign in with Telegram");
+                })
+              }
+            >
+              <span className="inline-flex items-center gap-2">
+                <Send className="h-4 w-4" /> Continue with Telegram
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            className={secondary}
+            onClick={() => void run(() => signInWithGoogle())}
+          >
+            <GoogleMark /> Continue with Google
+          </button>
+          {inTelegram && (
+            <p className="text-xs text-muted-foreground">
+              Google opens in your phone's browser. Sign in there, then tap Connect Telegram on your
+              account page to use the same account here.
+            </p>
+          )}
+          <div className="flex items-center gap-3 py-1 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" /> or with email{" "}
+            <span className="h-px flex-1 bg-border" />
+          </div>
+        </div>
+      )}
+
+      <form onSubmit={onSubmit} className="space-y-4">
+        {mode === "signup" && (
+          <div className="space-y-1.5">
+            <Label htmlFor="name" className={label}>
+              Name
+            </Label>
+            <Input
+              id="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoComplete="name"
+              className={field}
+            />
+          </div>
+        )}
+        {mode !== "reset" && (
+          <div className="space-y-1.5">
+            <Label htmlFor="email" className={label}>
+              Email
+            </Label>
+            <Input
+              id="email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              className={field}
+            />
+          </div>
+        )}
+        {mode !== "forgot" && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="password" className={label}>
+                {mode === "reset" ? "New password" : "Password"}
+              </Label>
+              {mode === "signin" && (
+                <button
+                  type="button"
+                  onClick={() => setMode("forgot")}
+                  className="text-xs font-semibold text-primary/80 hover:text-primary"
+                >
+                  Forgot password?
+                </button>
+              )}
+            </div>
+            <Input
+              id="password"
+              type="password"
+              required
+              minLength={mode === "signin" ? 6 : 8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete={mode === "signin" ? "current-password" : "new-password"}
+              className={field}
+            />
+          </div>
+        )}
+        <button type="submit" disabled={busy} className={primary}>
+          {mode === "signin"
+            ? "Sign in"
+            : mode === "signup"
+              ? "Create account"
+              : mode === "forgot"
+                ? "Send reset link"
+                : "Save password"}
+        </button>
+      </form>
+
+      <p className="mt-5 text-center text-sm text-muted-foreground">
+        {mode === "signin" ? (
+          <>
+            New here?{" "}
+            <button
+              type="button"
+              className="font-semibold text-primary"
+              onClick={() => setMode("signup")}
+            >
+              Create an account
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="font-semibold text-primary"
+            onClick={() => setMode("signin")}
+          >
+            Back to sign in
+          </button>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function SignedIn() {
+  const qc = useQueryClient();
+  const tg = telegramWebApp();
+  const account = useQuery({ queryKey: ["account"], queryFn: () => getAccount() });
+  const [busy, setBusy] = useState(false);
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await fn();
+      await qc.invalidateQueries({ queryKey: ["account"] });
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (account.isLoading) {
+    return (
+      <div className="mx-auto h-8 w-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+    );
+  }
+  if (account.error || !account.data) {
+    return (
+      <div>
+        <p className="text-sm text-destructive">{errText(account.error)}</p>
+        <button
+          type="button"
+          className={`${secondary} mt-4`}
+          onClick={() => void supabase.auth.signOut()}
+        >
+          Sign out
+        </button>
+      </div>
+    );
+  }
+  const a = account.data;
+
+  return (
+    <div>
+      <h1 className="text-2xl font-extrabold tracking-tight">
+        {a.name ? `Hi, ${a.name}` : "Your account"}
+      </h1>
+      <p className="mt-1.5 text-sm text-muted-foreground">
+        {a.telegram_only ? "Signed in with Telegram" : a.email}
+      </p>
+
+      <section className="mt-6 rounded-2xl border border-border/40 bg-white/50 dark:bg-black/20 p-4">
+        <h2 className="text-sm font-bold">Telegram</h2>
+        {a.telegram ? (
+          <>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Connected{a.telegram.username ? ` as @${a.telegram.username}` : ""}. Opening FlashGyan
+              in Telegram signs you in.
+            </p>
+            {!a.telegram_only && (
+              <button
+                type="button"
+                disabled={busy}
+                className={`${secondary} mt-3`}
+                onClick={() => void run(async () => void (await unlinkTelegram()))}
+              >
+                Disconnect Telegram
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Connect Telegram to use this account in the FlashGyan bot's app without signing in.
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              className={`${primary} mt-3`}
+              onClick={() =>
+                void run(async () => {
+                  if (tg?.initData) {
+                    toast.success(
+                      linkResultText(await linkTelegramHere({ data: { initData: tg.initData } })),
+                    );
+                    return;
+                  }
+                  const { url } = await createTelegramLink();
+                  window.open(url, "_blank", "noopener");
+                  toast.info("Tap Start in Telegram to finish connecting.");
+                })
+              }
+            >
+              {tg ? "Connect this Telegram" : "Connect Telegram"}
+            </button>
+          </>
+        )}
+      </section>
+
+      {a.telegram_only && (
+        <section className="mt-3 rounded-2xl border border-border/40 bg-white/50 dark:bg-black/20 p-4">
+          <h2 className="text-sm font-bold">Use it on the website too</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            On the website, sign in with Google or email, open your account page and tap Connect
+            Telegram. Everything from this Telegram account moves across.
+          </p>
+        </section>
+      )}
+
+      <button
+        type="button"
+        className={`${secondary} mt-6`}
+        onClick={() =>
+          void supabase.auth.signOut().then(() => qc.removeQueries({ queryKey: ["account"] }))
+        }
+      >
+        Sign out
+      </button>
+      {tg && a.telegram && (
+        <p className="mt-2 text-center text-xs text-muted-foreground">
+          In Telegram you'll be signed in again next time you open the app.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
+      <path
+        fill="#EA4335"
+        d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.9-5.5 3.9-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.3 12 2.3 6.6 2.3 2.3 6.6 2.3 12s4.3 9.7 9.7 9.7c5.6 0 9.3-3.9 9.3-9.5 0-.6-.1-1.1-.2-1.6H12z"
+      />
+    </svg>
+  );
+}
