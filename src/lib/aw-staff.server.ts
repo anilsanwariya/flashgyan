@@ -9,6 +9,7 @@
 // their rate) or sends it back with a note. A mentor's own checking needs no
 // second approval.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Precheck } from "@/lib/aw-precheck.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { studentNames, findStudent } from "@/lib/aw-plans.server";
 import {
@@ -74,6 +75,10 @@ export type CopyCard = StaffCopy & {
   question_marks: number | null;
   evaluator: string | null;
   late: boolean;
+  // The AI pre-check, if one was run and kept, and whether one can be run
+  // (a daily answer on a plan that includes it).
+  ai_precheck: Precheck | null;
+  precheck_on: boolean;
 };
 
 export async function staffRow(userId: string): Promise<Staff | null> {
@@ -114,11 +119,13 @@ async function cards(copies: StaffCopy[]): Promise<CopyCard[]> {
       ...(copies.map((c) => c.evaluator_id).filter(Boolean) as string[]),
     ]),
   ];
-  const [names, titles, marks, staffNames] = await Promise.all([
+  const [names, titles, marks, staffNames, prechecks, precheckSubs] = await Promise.all([
     studentNames(people),
     questionTitles(qIds),
     questionMarks(qIds),
     staffNameMap(),
+    storedPrechecks(copies.map((c) => c.id)),
+    plansWithPrecheck(copies.map((c) => c.subscription_id).filter(Boolean) as string[]),
   ]);
   return copies.map((c) => ({
     ...c,
@@ -129,7 +136,39 @@ async function cards(copies: StaffCopy[]): Promise<CopyCard[]> {
       ? staffNames.get(c.evaluator_id) || names.get(c.evaluator_id) || null
       : null,
     late: c.status !== "checked" && c.status !== "rejected" && isLate(c.submitted_at),
+    ai_precheck: prechecks.get(c.id) ?? null,
+    precheck_on: c.kind === "daily" && precheckSubs.has(c.subscription_id ?? ""),
   }));
+}
+
+// Subscriptions whose plan (as bought) includes the AI pre-check.
+async function plansWithPrecheck(subIds: string[]): Promise<Set<string>> {
+  if (!subIds.length) return new Set();
+  const { data } = await db
+    .from("aw_subscriptions")
+    .select("id, plan")
+    .in("id", [...new Set(subIds)]);
+  return new Set(
+    ((data ?? []) as { id: string; plan: { ai_precheck?: boolean } | null }[])
+      .filter((s) => s.plan?.ai_precheck)
+      .map((s) => s.id),
+  );
+}
+
+// Kept AI pre-checks for these copies; none before the pre-check migration runs.
+async function storedPrechecks(copyIds: string[]): Promise<Map<string, Precheck>> {
+  const out = new Map<string, Precheck>();
+  if (!copyIds.length) return out;
+  const { data, error } = await db
+    .from("aw_copies")
+    .select("id, ai_precheck")
+    .in("id", copyIds)
+    .not("ai_precheck", "is", null);
+  if (error) return out;
+  for (const r of (data ?? []) as { id: string; ai_precheck: Precheck }[]) {
+    out.set(r.id, r.ai_precheck);
+  }
+  return out;
 }
 
 async function staffNameMap() {
