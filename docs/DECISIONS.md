@@ -629,3 +629,23 @@ quality check before a student sees marks.
 migration; safe to re-run) adds `aw_staff`, `aw_earnings` and the checking columns on
 `aw_copies`. Until it runs, `/checking` and the admin's Staff section ask for it. Checking
 in the browser, AI pre-check and the AI audit of checked copies come later.
+
+## ADR-034: Mentorship calls are asked for by the student and set by a mentor (15 December 2026)
+
+**Decision:** A student with a call left on their plan asks for a call with a topic,
+times that suit them and a mobile number, which spends one call credit (at most two
+calls waiting at once). Any mentor can pick up the request on the checking page and set
+the time with a **meeting link** (https, such as Google Meet) or as a **phone call**; the
+student sees it on the answer writing page and gets a Telegram message. The mentor can
+move or cancel it (with a reason; the student gets the call back), and after the time
+marks it **done** with notes for the student (the mentor earns their call rate) or
+**missed** (the call is used). The student can cancel only before a time is set.
+
+**Reason:** this matches how mentors already work (their own Meet or Zoom, or a phone
+call) without the site needing a calendar or video service, and keeps the student's
+credit safe whenever the call doesn't happen through no fault of theirs.
+
+**Consequence:** migration `20261231130000_answer_writing_calls.sql` (after the staff
+migration; safe to re-run) adds `aw_calls`, `aw_credits.call_id`, `aw_staff.rate_call_paise`
+and call earnings. Until it runs, students see "booking calls opens soon", and the
+mentors' Calls tab and the admin's Calls section ask for it.

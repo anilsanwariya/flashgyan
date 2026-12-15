@@ -20,6 +20,7 @@ import {
 } from "@/lib/aw-plans.functions";
 import type { Plan } from "@/lib/aw-plans.server";
 import { AnswerDesk } from "@/components/aw-student-desk";
+import { MyCalls } from "@/components/aw-student-calls";
 import {
   accountHref,
   signInWithTelegram,
@@ -199,6 +200,9 @@ function MyPlan() {
       </div>
       <div className="mt-6">
         <AnswerDesk />
+      </div>
+      <div className="mt-8">
+        <MyCalls />
       </div>
     </section>
   );

@@ -23,6 +23,7 @@ type Form = {
   phone: string;
   rate_daily: string;
   rate_paper: string;
+  rate_call: string;
   active: boolean;
 };
 
@@ -33,6 +34,7 @@ const BLANK: Form = {
   phone: "",
   rate_daily: "20",
   rate_paper: "150",
+  rate_call: "300",
   active: true,
 };
 
@@ -115,6 +117,7 @@ function toForm(s: StaffAdminRow): Form {
     phone: s.phone,
     rate_daily: String(s.rate_daily_paise / 100),
     rate_paper: String(s.rate_paper_paise / 100),
+    rate_call: String((s.rate_call_paise ?? 0) / 100),
     active: s.active,
   };
 }
@@ -152,6 +155,9 @@ function StaffRow({ s, onEdit }: { s: StaffAdminRow; onEdit: () => void }) {
       </td>
       <td className="p-2 text-xs">
         {rupees(s.rate_daily_paise)} daily · {rupees(s.rate_paper_paise)} paper
+        {s.role === "mentor" &&
+          s.rate_call_paise !== null &&
+          ` · ${rupees(s.rate_call_paise)} call`}
       </td>
       <td className="p-2">
         {s.work ? `${s.work.checking} / ${s.work.in_review} / ${s.work.done}` : "—"}
@@ -191,6 +197,7 @@ function StaffForm({ initial, onDone }: { initial: Form; onDone: () => void }) {
           phone: f.phone,
           rate_daily_paise: paise(f.rate_daily),
           rate_paper_paise: paise(f.rate_paper),
+          rate_call_paise: paise(f.rate_call),
           active: f.active,
         },
       });
@@ -262,6 +269,16 @@ function StaffForm({ initial, onDone }: { initial: Form; onDone: () => void }) {
             onChange={(e) => set("rate_paper", e.target.value)}
           />
         </div>
+        {f.role === "mentor" && (
+          <div>
+            <Label>Pay per mentorship call (₹)</Label>
+            <Input
+              inputMode="decimal"
+              value={f.rate_call}
+              onChange={(e) => set("rate_call", e.target.value)}
+            />
+          </div>
+        )}
       </div>
       <label className="flex items-center gap-2 text-sm">
         <Switch checked={f.active} onCheckedChange={(v) => set("active", v)} /> Active (switching

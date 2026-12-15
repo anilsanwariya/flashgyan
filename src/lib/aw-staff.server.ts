@@ -76,7 +76,7 @@ export type CopyCard = StaffCopy & {
   late: boolean;
 };
 
-async function staffRow(userId: string): Promise<Staff | null> {
+export async function staffRow(userId: string): Promise<Staff | null> {
   const { data, error } = await db
     .from("aw_staff")
     .select(STAFF_COLS)
@@ -88,7 +88,7 @@ async function staffRow(userId: string): Promise<Staff | null> {
 
 // The caller's staff record; throws unless they are active staff (a mentor
 // when `mentor` is set).
-async function requireStaff(userId: string, mentor = false): Promise<Staff> {
+export async function requireStaff(userId: string, mentor = false): Promise<Staff> {
   const me = await staffRow(userId);
   if (!me || !me.active) throw new Error("This page is for answer checking staff.");
   if (mentor && me.role !== "mentor") throw new Error("Only mentors can do this.");
@@ -544,20 +544,29 @@ async function approve(userId: string, copy: StaffCopy, note: string): Promise<S
 
 // Tells the student on Telegram that their copy is checked, if they use it.
 async function notifyStudent(copy: StaffCopy) {
+  const what = copy.kind === "daily" ? "answer" : "answer sheet";
+  await tellStudent(
+    copy.user_id,
+    `✅ Your ${what} ${copy.code} is checked: ${copy.marks}/${copy.max_marks}.\n` +
+      `See the checked copy and feedback: ${siteUrl()}/answer-writing`,
+  );
+}
+
+export function siteUrl() {
+  return (process.env.SITE_URL || "https://www.flashgyan.com").replace(/\/$/, "");
+}
+
+// Sends a student a Telegram message, if they use Telegram and the bot is set up.
+export async function tellStudent(userId: string, text: string) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return;
   const { data } = await db
     .from("profiles")
     .select("telegram_id")
-    .eq("user_id", copy.user_id)
+    .eq("user_id", userId)
     .maybeSingle();
   const chatId = (data as { telegram_id: number | null } | null)?.telegram_id;
   if (!chatId) return;
-  const site = (process.env.SITE_URL || "https://www.flashgyan.com").replace(/\/$/, "");
-  const what = copy.kind === "daily" ? "answer" : "answer sheet";
-  const text =
-    `✅ Your ${what} ${copy.code} is checked: ${copy.marks}/${copy.max_marks}.\n` +
-    `See the checked copy and feedback: ${site}/answer-writing`;
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -570,6 +579,8 @@ async function notifyStudent(copy: StaffCopy) {
 
 export type StaffAdminRow = Staff & {
   account: string;
+  // null until the calls migration runs.
+  rate_call_paise: number | null;
   unpaid_paise: number;
   paid_paise: number;
   work: TeamMember | null;
@@ -582,12 +593,21 @@ export async function adminStaff(): Promise<{ ready: boolean; staff: StaffAdminR
     fail(error);
   }
   const staff = (data ?? []) as Staff[];
-  const [names, earnRes, work] = await Promise.all([
+  const [names, earnRes, work, callRates] = await Promise.all([
     studentNames(staff.map((s) => s.user_id)),
     db.from("aw_earnings").select("staff_id, amount_paise, paid_at").limit(50_000),
     teamWork(),
+    db.from("aw_staff").select("user_id, rate_call_paise"),
   ]);
   if (earnRes.error) fail(earnRes.error);
+  const callRate = new Map(
+    callRates.error
+      ? []
+      : ((callRates.data ?? []) as { user_id: string; rate_call_paise: number }[]).map((r) => [
+          r.user_id,
+          r.rate_call_paise,
+        ]),
+  );
   const earnings = (earnRes.data ?? []) as {
     staff_id: string;
     amount_paise: number;
@@ -600,6 +620,7 @@ export async function adminStaff(): Promise<{ ready: boolean; staff: StaffAdminR
       return {
         ...s,
         account: names.get(s.user_id) ?? s.user_id.slice(0, 8),
+        rate_call_paise: callRate.get(s.user_id) ?? null,
         unpaid_paise: own.filter((e) => !e.paid_at).reduce((n, e) => n + e.amount_paise, 0),
         paid_paise: own.filter((e) => e.paid_at).reduce((n, e) => n + e.amount_paise, 0),
         work: work.find((w) => w.user_id === s.user_id) ?? null,
@@ -617,6 +638,8 @@ export type StaffInput = {
   phone: string;
   rate_daily_paise: number;
   rate_paper_paise: number;
+  // Needs the calls migration; left alone before it runs.
+  rate_call_paise?: number;
   active: boolean;
 };
 
@@ -646,6 +669,13 @@ export async function saveStaff(input: StaffInput): Promise<Staff> {
     .select(STAFF_COLS)
     .single();
   if (error || !data) fail(error);
+  if (input.rate_call_paise !== undefined) {
+    const { error: rateError } = await db
+      .from("aw_staff")
+      .update({ rate_call_paise: input.rate_call_paise })
+      .eq("user_id", userId);
+    if (rateError && !/rate_call_paise|schema cache/i.test(rateError.message)) fail(rateError);
+  }
   if (!input.active) {
     // Copies they hold go back to the queue.
     await db

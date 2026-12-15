@@ -115,6 +115,7 @@ export const adminSaveStaff = createServerFn({ method: "POST" })
         phone: z.string().trim().max(30),
         rate_daily_paise: paise,
         rate_paper_paise: paise,
+        rate_call_paise: paise.optional(),
         active: z.boolean(),
       })
       .refine((v) => v.user_id || v.account, "Enter their email or Telegram @username")
