@@ -61,10 +61,25 @@ export async function signInWithTelegram(create: boolean): Promise<boolean> {
 
 // Google sign-in. Google refuses to sign in inside Telegram's in-app browser,
 // so there the account page opens in the phone's browser instead.
-export async function signInWithGoogle(returnPath = "/account") {
+// Where to go after signing in: a path on this site from ?next=, else none.
+export function nextPath(): string | null {
+  if (typeof window === "undefined") return null;
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : null;
+}
+
+// The account page, coming back to `next` after signing in.
+export function accountHref(next?: string | null) {
+  return next ? `/account?next=${encodeURIComponent(next)}` : "/account";
+}
+
+export async function signInWithGoogle(returnPath = accountHref(nextPath())) {
   const tg = telegramWebApp();
   if (tg) {
-    tg.openLink?.(`${window.location.origin}/account?google=1`);
+    const next = nextPath();
+    tg.openLink?.(
+      `${window.location.origin}/account?google=1${next ? `&next=${encodeURIComponent(next)}` : ""}`,
+    );
     return;
   }
   const { error } = await supabase.auth.signInWithOAuth({

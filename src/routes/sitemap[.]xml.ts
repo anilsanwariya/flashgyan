@@ -74,6 +74,9 @@ export const Route = createFileRoute("/sitemap.xml")({
               console.error("sitemap: could not list current affairs days", e);
               return [] as string[];
             });
+        // Answer writing while its card is shown (off until its migration adds the column).
+        const awOn =
+          (settings as { hide_answer_writing?: boolean } | null)?.hide_answer_writing === false;
         const entries = [
           ...STATIC_PATHS.filter(
             (p) =>
@@ -87,6 +90,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           ...placeKeys.map((k) => urlEntry(`${SITE_URL}${k}`, "0.5", "monthly")),
           ...(caOff ? [] : [urlEntry(`${SITE_URL}/current-affairs`, "0.8", "daily")]),
           ...caDays.map((d) => urlEntry(`${SITE_URL}/current-affairs/${d}`, "0.6", "monthly")),
+          ...(awOn ? [urlEntry(`${SITE_URL}/answer-writing`, "0.7", "weekly")] : []),
         ];
         const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>\n`;
         return new Response(xml, {

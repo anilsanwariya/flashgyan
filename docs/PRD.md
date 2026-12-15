@@ -61,6 +61,7 @@ the result page. Each session counts once; no student is identified.
 | Rajasthan Atlas | Interactive map: districts, places, themes (also from the notes: folk deities, sakas, fair calendar, painting schools), quizzes, drills, daily challenge, compare, then and now, one-page sheets, revision cards | `/atlas/...` |
 | Telegram bot | Flashcards, MCQ quizzes, daily quiz with streaks, `/ask` (SAATHI), `/answer`, `/check` (answer marking), admin-defined commands | Telegram |
 | Telegram channel | Daily current affairs magazine, quizzes, image cards | Set in Admin → Magazine settings |
+| RAS Mains answer writing | Plans (daily answers, full paper checks, mentorship calls) bought with Razorpay, prices with GST; "Your plan" shows credits. Uploading and checking copies come next | `/answer-writing` |
 | Account | Sign in with Google or a verified email; in Telegram, signed in by itself once Telegram is connected (or "Continue with Telegram"). Needed for paid features | `/account` |
 
 Free study needs **no account**: progress is kept on the device, and inside the Telegram
@@ -80,11 +81,13 @@ website and in Telegram.
 | Current affairs | Daily, monthly and custom bilingual magazines; collection from news sites; News in brief (one-line stories for routine news); Words in the News (exam-style example sentences, posted to one or more Telegram channels by language) and GK image cards; scheme register |
 | Syllabus and exam papers | Official syllabi; RPSC/RSSB past papers with answer keys, as a question bank exported to the app |
 | Telegram bot | Broadcasts, commands, auto-replies, stats, users, webhook connection |
+| Mains answer writing | Plans (price, validity, answers a day, full paper checks, calls, AI options, on sale); sales: give a plan by hand, record refunds made in Razorpay |
 | System | AI usage and cost |
 
 ## Out of scope for the website
 
-- Paid features and payments: these live in the Android app.
+- Paid study content: it lives in the Android app. The website sells only mentor services
+  (RAS Mains answer writing, ADR-031).
 - An iOS app (the homepage says "coming soon").
 
 **Owner:** confirm, and add anything else that should not be built.

@@ -3210,6 +3210,7 @@ export type Database = {
           cta_label: string
           cta_subtitle: string
           cta_url: string
+          hide_answer_writing: boolean
           hide_app_store: boolean
           hide_atlas: boolean
           hide_current_affairs: boolean
@@ -3232,6 +3233,7 @@ export type Database = {
           cta_label?: string
           cta_subtitle?: string
           cta_url?: string
+          hide_answer_writing?: boolean
           hide_app_store?: boolean
           hide_atlas?: boolean
           hide_current_affairs?: boolean
@@ -3254,6 +3256,7 @@ export type Database = {
           cta_label?: string
           cta_subtitle?: string
           cta_url?: string
+          hide_answer_writing?: boolean
           hide_app_store?: boolean
           hide_atlas?: boolean
           hide_current_affairs?: boolean

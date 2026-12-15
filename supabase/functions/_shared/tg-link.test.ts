@@ -10,8 +10,10 @@ type Row = Record<string, unknown>;
 // Just enough of supabase-js for linkTelegram: profiles, auth users, deletes.
 function fakeDb(profiles: Row[], users: Record<string, string>) {
   const deleted: string[] = [];
+  const moved: string[] = [];
   const db = {
     deleted,
+    moved,
     profiles,
     auth: {
       admin: {
@@ -23,7 +25,7 @@ function fakeDb(profiles: Row[], users: Record<string, string>) {
         },
       },
     },
-    from(_table: string) {
+    from(table: string) {
       const filters: ((r: Row) => boolean)[] = [];
       const q = {
         select: () => q,
@@ -34,6 +36,12 @@ function fakeDb(profiles: Row[], users: Record<string, string>) {
             data: profiles.find((r) => filters.every((f) => f(r))) ?? null,
             error: null,
           }),
+        update: (row: Row) => ({
+          eq: (k: string, v: unknown) => {
+            moved.push(`${table}:${v}->${row[k]}`);
+            return Promise.resolve({ error: null });
+          },
+        }),
         upsert: (row: Row) => {
           const found = profiles.find((r) => r.telegram_id === row.telegram_id);
           if (found) Object.assign(found, row);
@@ -66,6 +74,7 @@ Deno.test("merges a Telegram-only account into the website account", async () =>
   equal(await linkTelegram(db, 1, "web"), "merged");
   equal(db.profiles[0].user_id, "web");
   equal(db.deleted, ["tg"]);
+  equal(db.moved, ["aw_subscriptions:tg->web", "aw_credits:tg->web"]);
 });
 
 Deno.test("never takes a Telegram from another real account", async () => {

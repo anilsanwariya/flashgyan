@@ -1,0 +1,503 @@
+// Server-only: RAS Mains answer writing plans, purchases through Razorpay and
+// students' credits. Tables come from migration
+// 20261231100000_answer_writing_plans.sql; before it runs, plans are empty and
+// purchases say the migration is needed.
+import { Buffer } from "buffer";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import {
+  checkoutSignatureValid,
+  paidPaymentFromWebhook,
+  webhookSignatureValid,
+} from "@/lib/razorpay";
+import { isPlaceholderEmail } from "../../supabase/functions/_shared/tg-link.ts";
+
+// The aw_ tables aren't in the generated types until Lovable regenerates them.
+const db = supabaseAdmin as unknown as SupabaseClient;
+
+export type Plan = {
+  id: string;
+  name: string;
+  description: string;
+  price_paise: number;
+  validity_days: number;
+  daily_answers: number;
+  paper_credits: number;
+  call_credits: number;
+  ai_precheck: boolean;
+  ai_audit: boolean;
+  on_sale: boolean;
+  position: number;
+};
+
+export type PlanInput = Omit<Plan, "id"> & { id?: string };
+
+export type SubscriptionStatus = "pending" | "active" | "expired" | "cancelled" | "refunded";
+
+export type Subscription = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  plan: Plan;
+  status: SubscriptionStatus;
+  source: "razorpay" | "admin";
+  note: string;
+  amount_paise: number;
+  razorpay_order_id: string | null;
+  razorpay_payment_id: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  created_at: string;
+};
+
+export type MyAnswerWriting = {
+  ready: boolean;
+  // Active plans now, newest first.
+  active: Subscription[];
+  // Everything bought, for the history list.
+  history: Subscription[];
+  // Answers a day across active plans; unused ones expire at midnight (IST).
+  daily_answers: number;
+  paper_credits: number;
+  call_credits: number;
+};
+
+const PLAN_COLS =
+  "id, name, description, price_paise, validity_days, daily_answers, paper_credits, call_credits, ai_precheck, ai_audit, on_sale, position";
+const SUB_COLS =
+  "id, user_id, plan_id, plan, status, source, note, amount_paise, razorpay_order_id, razorpay_payment_id, starts_at, ends_at, created_at";
+
+export const MIGRATION_NEEDED =
+  "Answer writing isn't switched on yet (run the 20261231100000_answer_writing_plans migration).";
+
+function isMissingTable(message: string | undefined) {
+  return Boolean(
+    message && /aw_(plans|subscriptions|credits)|schema cache|does not exist/i.test(message),
+  );
+}
+
+function fail(error: { message: string } | null): never {
+  throw new Error(isMissingTable(error?.message) ? MIGRATION_NEEDED : (error?.message ?? "Failed"));
+}
+
+// An active plan whose end has passed shows as expired; no job needs to run.
+function withLiveStatus(s: Subscription): Subscription {
+  if (s.status === "active" && s.ends_at && Date.parse(s.ends_at) <= Date.now()) {
+    return { ...s, status: "expired" };
+  }
+  return s;
+}
+
+export function paymentsReady() {
+  return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+}
+
+// ---------- Public ----------
+
+export async function plansOnSale(): Promise<{ ready: boolean; plans: Plan[]; payments: boolean }> {
+  const { data, error } = await db
+    .from("aw_plans")
+    .select(PLAN_COLS)
+    .eq("on_sale", true)
+    .order("position")
+    .order("price_paise");
+  if (error) {
+    if (isMissingTable(error.message))
+      return { ready: false, plans: [], payments: paymentsReady() };
+    throw new Error(error.message);
+  }
+  return { ready: true, plans: (data ?? []) as Plan[], payments: paymentsReady() };
+}
+
+// ---------- Students ----------
+
+export async function myAnswerWriting(userId: string): Promise<MyAnswerWriting> {
+  const empty = { active: [], history: [], daily_answers: 0, paper_credits: 0, call_credits: 0 };
+  const { data, error } = await db
+    .from("aw_subscriptions")
+    .select(SUB_COLS)
+    .eq("user_id", userId)
+    .neq("status", "pending")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) {
+    if (isMissingTable(error.message)) return { ready: false, ...empty };
+    throw new Error(error.message);
+  }
+  const history = ((data ?? []) as Subscription[]).map(withLiveStatus);
+  const active = history.filter((s) => s.status === "active");
+  const balances = await creditBalances(
+    userId,
+    active.map((s) => s.id),
+  );
+  return {
+    ready: true,
+    active,
+    history,
+    daily_answers: active.reduce((n, s) => n + (s.plan.daily_answers ?? 0), 0),
+    paper_credits: balances.paper,
+    call_credits: balances.call,
+  };
+}
+
+// Credits count only while their plan is active: they end with it.
+async function creditBalances(userId: string, activeIds: string[]) {
+  const out = { paper: 0, call: 0 };
+  if (!activeIds.length) return out;
+  const { data, error } = await db
+    .from("aw_credits")
+    .select("kind, delta")
+    .eq("user_id", userId)
+    .in("subscription_id", activeIds);
+  if (error) fail(error);
+  for (const r of (data ?? []) as { kind: "paper" | "call"; delta: number }[])
+    out[r.kind] += r.delta;
+  return out;
+}
+
+function razorpayAuth() {
+  const id = process.env.RAZORPAY_KEY_ID;
+  const secret = process.env.RAZORPAY_KEY_SECRET;
+  if (!id || !secret) throw new Error("Payments aren't set up yet. Please try again later.");
+  return { id, secret, header: `Basic ${Buffer.from(`${id}:${secret}`).toString("base64")}` };
+}
+
+export type CheckoutOrder = {
+  key_id: string;
+  order_id: string;
+  amount: number;
+  currency: "INR";
+  plan_name: string;
+  email: string | null;
+  name: string | null;
+};
+
+// Starts a purchase: a pending row and a Razorpay order for the plan's price.
+export async function createOrder(userId: string, planId: string): Promise<CheckoutOrder> {
+  const auth = razorpayAuth();
+  const { data: plan, error } = await db
+    .from("aw_plans")
+    .select(PLAN_COLS)
+    .eq("id", planId)
+    .eq("on_sale", true)
+    .maybeSingle();
+  if (error) fail(error);
+  if (!plan) throw new Error("This plan isn't on sale any more.");
+  const p = plan as Plan;
+
+  const { data: sub, error: subError } = await db
+    .from("aw_subscriptions")
+    .insert({ user_id: userId, plan_id: p.id, plan: p, amount_paise: p.price_paise })
+    .select("id")
+    .single();
+  if (subError || !sub) fail(subError);
+
+  const res = await fetch("https://api.razorpay.com/v1/orders", {
+    method: "POST",
+    headers: { authorization: auth.header, "content-type": "application/json" },
+    body: JSON.stringify({
+      amount: p.price_paise,
+      currency: "INR",
+      receipt: sub.id,
+      notes: { subscription_id: sub.id, plan: p.name },
+    }),
+  });
+  const order = (await res.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { description?: string };
+  };
+  if (!res.ok || !order.id) {
+    await db.from("aw_subscriptions").delete().eq("id", sub.id);
+    throw new Error(order.error?.description ?? "Couldn't start the payment. Please try again.");
+  }
+  await db.from("aw_subscriptions").update({ razorpay_order_id: order.id }).eq("id", sub.id);
+
+  const { data: u } = await supabaseAdmin.auth.admin.getUserById(userId);
+  const email = u?.user?.email;
+  const meta = (u?.user?.user_metadata ?? {}) as { full_name?: string; name?: string };
+  return {
+    key_id: auth.id,
+    order_id: order.id,
+    amount: p.price_paise,
+    currency: "INR",
+    plan_name: p.name,
+    email: email && !isPlaceholderEmail(email) ? email : null,
+    name: meta.full_name ?? meta.name ?? null,
+  };
+}
+
+// Starts the plan bought with this order, once. Called by checkout's handler
+// and by the webhook, whichever comes first; the other finds it done.
+async function activate(
+  orderId: string,
+  paymentId: string,
+  amount?: number,
+): Promise<Subscription> {
+  const { data: found, error } = await db
+    .from("aw_subscriptions")
+    .select(SUB_COLS)
+    .eq("razorpay_order_id", orderId)
+    .maybeSingle();
+  if (error) fail(error);
+  if (!found) throw new Error("Unknown order");
+  const sub = found as Subscription;
+  if (amount !== undefined && amount !== sub.amount_paise) throw new Error("Amount doesn't match");
+  if (sub.status !== "pending") return withLiveStatus(sub);
+
+  const starts = new Date();
+  const ends = new Date(starts.getTime() + sub.plan.validity_days * 86_400_000);
+  const { data: updated, error: upError } = await db
+    .from("aw_subscriptions")
+    .update({
+      status: "active",
+      razorpay_payment_id: paymentId,
+      starts_at: starts.toISOString(),
+      ends_at: ends.toISOString(),
+      updated_at: starts.toISOString(),
+    })
+    .eq("id", sub.id)
+    .eq("status", "pending")
+    .select(SUB_COLS)
+    .maybeSingle();
+  if (upError) fail(upError);
+  if (!updated) return withLiveStatus(sub); // the other path got there first
+  await grantCredits(updated as Subscription);
+  return updated as Subscription;
+}
+
+async function grantCredits(sub: Subscription) {
+  const rows = [
+    { kind: "paper", delta: sub.plan.paper_credits },
+    { kind: "call", delta: sub.plan.call_credits },
+  ]
+    .filter((r) => r.delta > 0)
+    .map((r) => ({ ...r, user_id: sub.user_id, subscription_id: sub.id, reason: "plan" }));
+  if (!rows.length) return;
+  // The unique index on (subscription_id, kind) for reason 'plan' makes this once only.
+  const { error } = await db.from("aw_credits").insert(rows);
+  if (error && !/duplicate key/i.test(error.message)) fail(error);
+}
+
+export async function confirmPayment(
+  userId: string,
+  input: { order_id: string; payment_id: string; signature: string },
+): Promise<Subscription> {
+  const { secret } = razorpayAuth();
+  const ok = await checkoutSignatureValid(
+    input.order_id,
+    input.payment_id,
+    input.signature,
+    secret,
+  );
+  if (!ok) throw new Error("We couldn't confirm this payment. If money was taken, contact us.");
+  const sub = await activate(input.order_id, input.payment_id);
+  if (sub.user_id !== userId) throw new Error("This payment belongs to another account.");
+  return sub;
+}
+
+// POST /api/razorpay/webhook: payments confirmed by Razorpay, for when the
+// student's browser closed before checkout's handler ran.
+export async function handleRazorpayWebhook(request: Request): Promise<Response> {
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!secret) return new Response("not configured", { status: 503 });
+  const raw = await request.text();
+  if (!(await webhookSignatureValid(raw, request.headers.get("x-razorpay-signature"), secret))) {
+    return new Response("bad signature", { status: 401 });
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return new Response("bad body", { status: 400 });
+  }
+  const paid = paidPaymentFromWebhook(body);
+  if (!paid) return new Response("ignored");
+  try {
+    await activate(paid.order_id, paid.payment_id, paid.amount);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    // Orders from elsewhere on the same Razorpay account aren't ours: say OK so
+    // Razorpay doesn't keep retrying them.
+    if (message === "Unknown order") return new Response("not ours");
+    console.error("razorpay webhook", message);
+    return new Response("error", { status: 500 });
+  }
+  return new Response("ok");
+}
+
+// ---------- Admin (callers check the admin role first) ----------
+
+export async function adminPlans(): Promise<{ ready: boolean; plans: Plan[]; payments: boolean }> {
+  const { data, error } = await db
+    .from("aw_plans")
+    .select(PLAN_COLS)
+    .order("position")
+    .order("price_paise");
+  if (error) {
+    if (isMissingTable(error.message))
+      return { ready: false, plans: [], payments: paymentsReady() };
+    throw new Error(error.message);
+  }
+  return { ready: true, plans: (data ?? []) as Plan[], payments: paymentsReady() };
+}
+
+export async function savePlan(input: PlanInput): Promise<Plan> {
+  const { id, ...fields } = input;
+  const row = { ...fields, updated_at: new Date().toISOString() };
+  const q = id ? db.from("aw_plans").update(row).eq("id", id) : db.from("aw_plans").insert(row);
+  const { data, error } = await q.select(PLAN_COLS).single();
+  if (error || !data) fail(error);
+  return data as Plan;
+}
+
+// A plan someone bought stays (purchases keep a copy, but the row anchors
+// them); it is taken off sale instead.
+export async function deletePlan(id: string): Promise<"deleted" | "taken_off_sale"> {
+  const { count, error } = await db
+    .from("aw_subscriptions")
+    .select("id", { count: "exact", head: true })
+    .eq("plan_id", id);
+  if (error) fail(error);
+  if (count) {
+    const { error: e } = await db.from("aw_plans").update({ on_sale: false }).eq("id", id);
+    if (e) fail(e);
+    return "taken_off_sale";
+  }
+  const { error: e } = await db.from("aw_plans").delete().eq("id", id);
+  if (e) fail(e);
+  return "deleted";
+}
+
+export type Sale = Subscription & { student: string };
+
+export async function sales(status: SubscriptionStatus | "all"): Promise<Sale[]> {
+  let q = db
+    .from("aw_subscriptions")
+    .select(SUB_COLS)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (status === "pending") q = q.eq("status", "pending");
+  else q = q.neq("status", "pending");
+  const { data, error } = await q;
+  if (error) {
+    if (isMissingTable(error.message)) return [];
+    throw new Error(error.message);
+  }
+  const rows = ((data ?? []) as Subscription[])
+    .map(withLiveStatus)
+    .filter((s) => status === "all" || s.status === status);
+  const names = await studentNames([...new Set(rows.map((r) => r.user_id))]);
+  return rows.map((r) => ({ ...r, student: names.get(r.user_id) ?? r.user_id.slice(0, 8) }));
+}
+
+// How a student shows to the admin: their email, or their Telegram name for a
+// Telegram-only account.
+export async function studentNames(userIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const { data: profiles } = await db
+    .from("profiles")
+    .select("user_id, username, first_name, telegram_id")
+    .in("user_id", userIds.length ? userIds : ["00000000-0000-0000-0000-000000000000"]);
+  const tg = new Map(
+    (
+      (profiles ?? []) as {
+        user_id: string;
+        username: string | null;
+        first_name: string | null;
+        telegram_id: number;
+      }[]
+    ).map((p) => [
+      p.user_id,
+      p.username ? `@${p.username}` : (p.first_name ?? `Telegram ${p.telegram_id}`),
+    ]),
+  );
+  await Promise.all(
+    userIds.map(async (id) => {
+      const { data } = await supabaseAdmin.auth.admin.getUserById(id);
+      const email = data?.user?.email;
+      const label = email && !isPlaceholderEmail(email) ? email : tg.get(id);
+      out.set(id, label ?? id.slice(0, 8));
+    }),
+  );
+  return out;
+}
+
+// Finds a student by email, @username or Telegram id, for giving a plan.
+export async function findStudent(query: string): Promise<{ user_id: string; label: string }> {
+  const q = query.trim();
+  if (!q) throw new Error("Enter the student's email, Telegram @username or Telegram id");
+  if (q.includes("@") && !q.startsWith("@")) {
+    const email = q.toLowerCase();
+    for (let page = 1; page <= 20; page++) {
+      const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) throw new Error(error.message);
+      const hit = data.users.find((u) => u.email?.toLowerCase() === email);
+      if (hit) return { user_id: hit.id, label: email };
+      if (data.users.length < 1000) break;
+    }
+    throw new Error("No account with that email. The student signs up on the Account page first.");
+  }
+  const profile =
+    q.startsWith("@") || !/^\d+$/.test(q)
+      ? await db
+          .from("profiles")
+          .select("user_id, username")
+          .ilike("username", q.replace(/^@/, ""))
+          .maybeSingle()
+      : await db
+          .from("profiles")
+          .select("user_id, username")
+          .eq("telegram_id", Number(q))
+          .maybeSingle();
+  const row = profile.data as { user_id: string | null; username: string | null } | null;
+  if (!row) throw new Error("No Telegram user found");
+  if (!row.user_id) {
+    throw new Error(
+      "That Telegram user has no account yet: they open Answer writing in Telegram once.",
+    );
+  }
+  return { user_id: row.user_id, label: row.username ? `@${row.username}` : q };
+}
+
+// Gives a plan without a payment (a sale made elsewhere, a free plan or a
+// replacement). It starts now.
+export async function grantPlan(input: { student: string; plan_id: string; note: string }) {
+  const student = await findStudent(input.student);
+  const { data: plan, error } = await db
+    .from("aw_plans")
+    .select(PLAN_COLS)
+    .eq("id", input.plan_id)
+    .maybeSingle();
+  if (error) fail(error);
+  if (!plan) throw new Error("Plan not found");
+  const p = plan as Plan;
+  const starts = new Date();
+  const { data: sub, error: e } = await db
+    .from("aw_subscriptions")
+    .insert({
+      user_id: student.user_id,
+      plan_id: p.id,
+      plan: p,
+      amount_paise: 0,
+      source: "admin",
+      note: input.note.trim(),
+      status: "active",
+      starts_at: starts.toISOString(),
+      ends_at: new Date(starts.getTime() + p.validity_days * 86_400_000).toISOString(),
+    })
+    .select(SUB_COLS)
+    .single();
+  if (e || !sub) fail(e);
+  await grantCredits(sub as Subscription);
+  return { student: student.label };
+}
+
+// Refunds are made by hand in Razorpay; this records them and ends the plan.
+export async function setSaleStatus(id: string, status: "refunded" | "cancelled", note: string) {
+  const { error } = await db
+    .from("aw_subscriptions")
+    .update({ status, note: note.trim(), updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .in("status", ["active", "expired"]);
+  if (error) fail(error);
+}

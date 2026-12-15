@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AccountRouteImport } from './routes/account'
+import { Route as AnswerWritingRouteImport } from './routes/answer-writing'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as FlashcardsRouteImport } from './routes/flashcards'
 import { Route as McqPracticeRouteImport } from './routes/mcq-practice'
@@ -40,6 +41,7 @@ import { Route as PracticeMcqTestIdRouteImport } from './routes/practice-mcq.$te
 import { Route as PracticeDeckIdRouteImport } from './routes/practice.$deckId'
 import { Route as ApiAtlasPreviewRouteImport } from './routes/api.atlas.preview'
 import { Route as ApiCaTickRouteImport } from './routes/api.ca.tick'
+import { Route as ApiRazorpayWebhookRouteImport } from './routes/api.razorpay.webhook'
 import { Route as ApiSaathiAskRouteImport } from './routes/api.saathi.ask'
 import { Route as ApiSaathiCheckRouteImport } from './routes/api.saathi.check'
 import { Route as AtlasPlaceKeyRouteImport } from './routes/atlas.place.$key'
@@ -58,6 +60,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const AccountRoute = AccountRouteImport.update({
   id: '/account',
   path: '/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AnswerWritingRoute = AnswerWritingRouteImport.update({
+  id: '/answer-writing',
+  path: '/answer-writing',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthRoute = AuthRouteImport.update({
@@ -200,6 +207,11 @@ const ApiCaTickRoute = ApiCaTickRouteImport.update({
   path: '/api/ca/tick',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiRazorpayWebhookRoute = ApiRazorpayWebhookRouteImport.update({
+  id: '/api/razorpay/webhook',
+  path: '/api/razorpay/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSaathiAskRoute = ApiSaathiAskRouteImport.update({
   id: '/api/saathi/ask',
   path: '/api/saathi/ask',
@@ -229,6 +241,7 @@ const AtlasThemeThemeRoute = AtlasThemeThemeRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/answer-writing': typeof AnswerWritingRoute
   '/auth': typeof AuthRoute
   '/flashcards': typeof FlashcardsRoute
   '/mcq-practice': typeof McqPracticeRoute
@@ -257,6 +270,7 @@ export interface FileRoutesByFullPath {
   '/current-affairs/': typeof CurrentAffairsIndexRoute
   '/api/atlas/preview': typeof ApiAtlasPreviewRoute
   '/api/ca/tick': typeof ApiCaTickRoute
+  '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
   '/api/saathi/ask': typeof ApiSaathiAskRoute
   '/api/saathi/check': typeof ApiSaathiCheckRoute
   '/atlas/place/$key': typeof AtlasPlaceKeyRoute
@@ -266,6 +280,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
+  '/answer-writing': typeof AnswerWritingRoute
   '/auth': typeof AuthRoute
   '/flashcards': typeof FlashcardsRoute
   '/mcq-practice': typeof McqPracticeRoute
@@ -294,6 +309,7 @@ export interface FileRoutesByTo {
   '/current-affairs': typeof CurrentAffairsIndexRoute
   '/api/atlas/preview': typeof ApiAtlasPreviewRoute
   '/api/ca/tick': typeof ApiCaTickRoute
+  '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
   '/api/saathi/ask': typeof ApiSaathiAskRoute
   '/api/saathi/check': typeof ApiSaathiCheckRoute
   '/atlas/place/$key': typeof AtlasPlaceKeyRoute
@@ -305,6 +321,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/account': typeof AccountRoute
+  '/answer-writing': typeof AnswerWritingRoute
   '/auth': typeof AuthRoute
   '/flashcards': typeof FlashcardsRoute
   '/mcq-practice': typeof McqPracticeRoute
@@ -333,6 +350,7 @@ export interface FileRoutesById {
   '/current-affairs/': typeof CurrentAffairsIndexRoute
   '/api/atlas/preview': typeof ApiAtlasPreviewRoute
   '/api/ca/tick': typeof ApiCaTickRoute
+  '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
   '/api/saathi/ask': typeof ApiSaathiAskRoute
   '/api/saathi/check': typeof ApiSaathiCheckRoute
   '/atlas/place/$key': typeof AtlasPlaceKeyRoute
@@ -344,6 +362,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/account'
+    | '/answer-writing'
     | '/auth'
     | '/flashcards'
     | '/mcq-practice'
@@ -372,6 +391,7 @@ export interface FileRouteTypes {
     | '/current-affairs/'
     | '/api/atlas/preview'
     | '/api/ca/tick'
+    | '/api/razorpay/webhook'
     | '/api/saathi/ask'
     | '/api/saathi/check'
     | '/atlas/place/$key'
@@ -381,6 +401,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/account'
+    | '/answer-writing'
     | '/auth'
     | '/flashcards'
     | '/mcq-practice'
@@ -409,6 +430,7 @@ export interface FileRouteTypes {
     | '/current-affairs'
     | '/api/atlas/preview'
     | '/api/ca/tick'
+    | '/api/razorpay/webhook'
     | '/api/saathi/ask'
     | '/api/saathi/check'
     | '/atlas/place/$key'
@@ -419,6 +441,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_authenticated'
     | '/account'
+    | '/answer-writing'
     | '/auth'
     | '/flashcards'
     | '/mcq-practice'
@@ -447,6 +470,7 @@ export interface FileRouteTypes {
     | '/current-affairs/'
     | '/api/atlas/preview'
     | '/api/ca/tick'
+    | '/api/razorpay/webhook'
     | '/api/saathi/ask'
     | '/api/saathi/check'
     | '/atlas/place/$key'
@@ -458,6 +482,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AccountRoute: typeof AccountRoute
+  AnswerWritingRoute: typeof AnswerWritingRoute
   AuthRoute: typeof AuthRoute
   FlashcardsRoute: typeof FlashcardsRoute
   McqPracticeRoute: typeof McqPracticeRoute
@@ -485,6 +510,7 @@ export interface RootRouteChildren {
   CurrentAffairsIndexRoute: typeof CurrentAffairsIndexRoute
   ApiAtlasPreviewRoute: typeof ApiAtlasPreviewRoute
   ApiCaTickRoute: typeof ApiCaTickRoute
+  ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
   ApiSaathiAskRoute: typeof ApiSaathiAskRoute
   ApiSaathiCheckRoute: typeof ApiSaathiCheckRoute
   AtlasPlaceKeyRoute: typeof AtlasPlaceKeyRoute
@@ -513,6 +539,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/answer-writing': {
+      id: '/answer-writing'
+      path: '/answer-writing'
+      fullPath: '/answer-writing'
+      preLoaderRoute: typeof AnswerWritingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth': {
@@ -711,6 +744,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCaTickRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/razorpay/webhook': {
+      id: '/api/razorpay/webhook'
+      path: '/api/razorpay/webhook'
+      fullPath: '/api/razorpay/webhook'
+      preLoaderRoute: typeof ApiRazorpayWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/saathi/ask': {
       id: '/api/saathi/ask'
       path: '/api/saathi/ask'
@@ -764,6 +804,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AccountRoute: AccountRoute,
+  AnswerWritingRoute: AnswerWritingRoute,
   AuthRoute: AuthRoute,
   FlashcardsRoute: FlashcardsRoute,
   McqPracticeRoute: McqPracticeRoute,
@@ -791,6 +832,7 @@ const rootRouteChildren: RootRouteChildren = {
   CurrentAffairsIndexRoute: CurrentAffairsIndexRoute,
   ApiAtlasPreviewRoute: ApiAtlasPreviewRoute,
   ApiCaTickRoute: ApiCaTickRoute,
+  ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,
   ApiSaathiAskRoute: ApiSaathiAskRoute,
   ApiSaathiCheckRoute: ApiSaathiCheckRoute,
   AtlasPlaceKeyRoute: AtlasPlaceKeyRoute,

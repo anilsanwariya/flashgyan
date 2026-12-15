@@ -58,6 +58,7 @@ const tables = {
       hide_saathi: false,
       hide_atlas: false,
       hide_current_affairs: false,
+      hide_answer_writing: false,
     },
   ],
   home_banners: [],
@@ -85,6 +86,37 @@ const tables = {
     },
   ],
   mcq_questions: questions,
+  // RAS Mains answer writing plans: one on sale, one not.
+  aw_plans: [
+    {
+      id: "66666666-6666-4666-8666-000000000001",
+      name: "Daily Answer Writing",
+      description: "One answer a day, checked by a mentor.",
+      price_paise: 49900,
+      validity_days: 30,
+      daily_answers: 1,
+      paper_credits: 2,
+      call_credits: 0,
+      ai_precheck: true,
+      ai_audit: true,
+      on_sale: true,
+      position: 0,
+    },
+    {
+      id: "66666666-6666-4666-8666-000000000002",
+      name: "Hidden Draft Plan",
+      description: "",
+      price_paise: 99900,
+      validity_days: 60,
+      daily_answers: 2,
+      paper_credits: 0,
+      call_credits: 1,
+      ai_precheck: true,
+      ai_audit: true,
+      on_sale: false,
+      position: 1,
+    },
+  ],
   // The current affairs reader's days: one posted (public), one only
   // scheduled (not public yet).
   ca_issues: [

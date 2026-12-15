@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -13,6 +13,8 @@ import {
   unlinkTelegram,
 } from "@/lib/accounts.functions";
 import {
+  accountHref,
+  nextPath,
   signInWithGoogle,
   signInWithTelegram,
   telegramWebApp,
@@ -43,6 +45,12 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : "Something wen
 // the account linked to this Telegram signs in by itself.
 function AccountPage() {
   const { loading, user } = useStudentUser();
+  const router = useRouter();
+  // Came here to sign in for something else (?next=): go back once signed in.
+  useEffect(() => {
+    const next = nextPath();
+    if (user && next && !recoveryLink()) router.history.push(next);
+  }, [user, router]);
   return (
     <div className="min-h-dvh flex flex-col bg-gradient-to-br from-primary/10 via-background to-secondary/10">
       <header className="px-5 pt-6">
@@ -114,7 +122,7 @@ function SignInForms() {
           email,
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}/account`,
+            emailRedirectTo: `${window.location.origin}${accountHref(nextPath())}`,
             data: { full_name: name.trim() || null },
           },
         });

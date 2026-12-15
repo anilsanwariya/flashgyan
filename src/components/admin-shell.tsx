@@ -4,6 +4,8 @@ import { useState, type ComponentType, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   BarChart3,
+  BadgeIndianRupee,
+  ReceiptText,
   BookOpenCheck,
   CalendarRange,
   ClipboardList,
@@ -68,6 +70,8 @@ export type AdminSectionId =
   | "bot.connection"
   | "bot.flashcards"
   | "bot.mcq"
+  | "aw.plans"
+  | "aw.sales"
   | "users"
   | "sessions"
   | "security"
@@ -270,6 +274,25 @@ export const ADMIN_GROUPS: { label: string; sections: SectionDef[] }[] = [
         label: "Bot MCQs",
         icon: FileQuestion,
         description: "MCQ quizzes used only inside the bot.",
+      },
+    ],
+  },
+  {
+    label: "Mains answer writing",
+    sections: [
+      {
+        id: "aw.plans",
+        label: "Plans",
+        icon: BadgeIndianRupee,
+        description:
+          "The plans students buy: daily answers, full paper checks and mentorship calls. Prices include GST.",
+      },
+      {
+        id: "aw.sales",
+        label: "Sales",
+        icon: ReceiptText,
+        description:
+          "Plans bought and given: give a plan by hand, and record refunds made in Razorpay.",
       },
     ],
   },
