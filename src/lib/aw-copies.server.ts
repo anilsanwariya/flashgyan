@@ -18,12 +18,12 @@ import {
 // The aw_ tables aren't in the generated types until Lovable regenerates them.
 const db = supabaseAdmin as unknown as SupabaseClient;
 const BUCKET = "aw-copies";
-const store = () => supabaseAdmin.storage.from(BUCKET);
+export const store = () => supabaseAdmin.storage.from(BUCKET);
 
 export const COPIES_MIGRATION_NEEDED =
   "Answer uploads aren't switched on yet (run the 20261231110000_answer_writing_copies migration).";
 
-function isMissing(message: string | undefined) {
+export function isMissing(message: string | undefined) {
   return Boolean(
     message &&
     /aw_(questions|copies|copy_events|subscriptions)|copy_id|schema cache|does not exist|Bucket not found/i.test(
@@ -32,7 +32,7 @@ function isMissing(message: string | undefined) {
   );
 }
 
-function fail(error: { message: string } | null | undefined): never {
+export function fail(error: { message: string } | null | undefined): never {
   throw new Error(
     isMissing(error?.message) ? COPIES_MIGRATION_NEEDED : (error?.message ?? "Failed"),
   );
@@ -74,10 +74,10 @@ export type Copy = {
 };
 
 const Q_COLS = "id, day, title, body, file_path, file_type, marks, word_limit, plan_ids, position";
-const COPY_COLS =
+export const COPY_COLS =
   "id, code, user_id, kind, question_id, title, subscription_id, status, pages, answer_path, checked_path, marks, max_marks, feedback, submitted_at, checked_at, created_at";
 
-async function signedUrl(path: string | null, seconds = 3600): Promise<string | null> {
+export async function signedUrl(path: string | null, seconds = 3600): Promise<string | null> {
   if (!path) return null;
   const { data } = await store().createSignedUrl(path, seconds);
   return data?.signedUrl ?? null;
@@ -87,7 +87,7 @@ async function withFileUrls(qs: Question[]): Promise<QuestionView[]> {
   return Promise.all(qs.map(async (q) => ({ ...q, file_url: await signedUrl(q.file_path) })));
 }
 
-async function logEvent(copyId: string, actor: string | null, action: string, note = "") {
+export async function logEvent(copyId: string, actor: string | null, action: string, note = "") {
   await db.from("aw_copy_events").insert({ copy_id: copyId, actor, action, note });
 }
 
@@ -159,12 +159,14 @@ export async function studentDesk(userId: string): Promise<StudentDesk> {
       .filter((c) => c.status !== "draft")
       .map((c) => ({
         ...c,
+        // Marks and the checked file show only once a mentor has approved them.
+        ...(c.status === "checked" ? {} : { marks: null, feedback: "", checked_path: null }),
         question_title: c.question_id ? (titles.get(c.question_id) ?? null) : null,
       })),
   };
 }
 
-async function questionTitles(ids: string[]) {
+export async function questionTitles(ids: string[]) {
   const out = new Map<string, string>();
   if (!ids.length) return out;
   const { data } = await db
@@ -408,7 +410,7 @@ async function paperBalance(userId: string, subId: string | undefined) {
 }
 
 // The upload must be a PDF of a sensible size; returns its page count.
-async function checkUploadedPdf(path: string): Promise<number> {
+export async function checkUploadedPdf(path: string): Promise<number> {
   const { data, error } = await store().download(path);
   if (error || !data) throw new Error("The upload didn't arrive. Please try again.");
   if (data.size > MAX_COPY_BYTES) {

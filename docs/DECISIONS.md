@@ -601,3 +601,31 @@ other apps.
 migration; safe to re-run) adds `aw_questions`, `aw_copies`, `aw_copy_events`,
 `aw_credits.copy_id` and the `aw-copies` bucket. Until it runs, students see "opens soon"
 and the admin's Questions and Copies sections ask for it.
+
+## ADR-033: Copies are checked by taking them from a queue, and approved by a mentor (15 December 2026)
+
+**Decision:** Sent copies wait in one queue, oldest first. An evaluator **takes** a copy,
+which is theirs for 24 hours (at most 5 at a time); if time runs out it goes back to the
+queue. They download it (saved as `AW-001234.pdf`), check it wherever they like
+(GoodNotes, Samsung Notes, paper and a scanner), upload the checked PDF (several at once,
+each matched to a held copy by the code in its file name), enter marks (whole or half,
+up to the question's marks or the paper's total) and overall feedback, and send it to a
+mentor. A **mentor** approves it, which shows it to the student, sends them a Telegram
+message and records the evaluator's pay for that copy, or sends it back with a note and
+a fresh 24 hours. A mentor's own checking goes straight to the student. Copies waiting
+more than two days are flagged as late for staff, mentors and the admin.
+- **Pay** is set per person: one rate for a daily answer, one for a full paper. The admin
+  pays outside the site and marks each person's earnings paid.
+- Staff are added by the admin from existing accounts (email or Telegram), so staff use
+  the same sign-in as students.
+
+**Reason:** taking from a queue needs no one to hand out work, the hold stops two people
+checking the same copy without leaving copies stuck, and checking outside the browser
+lets evaluators use the tablet apps they already know; the code printed on every page and
+kept in the file name keeps uploads on the right copy. A mentor's approval is the
+quality check before a student sees marks.
+
+**Consequence:** migration `20261231120000_answer_writing_staff.sql` (after the copies
+migration; safe to re-run) adds `aw_staff`, `aw_earnings` and the checking columns on
+`aw_copies`. Until it runs, `/checking` and the admin's Staff section ask for it. Checking
+in the browser, AI pre-check and the AI audit of checked copies come later.

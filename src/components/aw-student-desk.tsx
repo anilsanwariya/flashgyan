@@ -306,6 +306,11 @@ function MyCopies({ copies }: { copies: Awaited<ReturnType<typeof getStudentDesk
                 Checked copy
               </button>
             )}
+            {c.status === "checked" && c.feedback && (
+              <p className="basis-full whitespace-pre-wrap rounded-xl bg-teal-50 p-2 text-sm dark:bg-teal-950/40">
+                {c.feedback}
+              </p>
+            )}
           </li>
         ))}
       </ul>
