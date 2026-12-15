@@ -41,6 +41,7 @@ import { Route as McqTestIdRouteImport } from './routes/mcq.$testId'
 import { Route as PracticeMcqTestIdRouteImport } from './routes/practice-mcq.$testId'
 import { Route as PracticeDeckIdRouteImport } from './routes/practice.$deckId'
 import { Route as ApiAtlasPreviewRouteImport } from './routes/api.atlas.preview'
+import { Route as ApiAwAuditRouteImport } from './routes/api.aw.audit'
 import { Route as ApiAwPrecheckRouteImport } from './routes/api.aw.precheck'
 import { Route as ApiCaTickRouteImport } from './routes/api.ca.tick'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api.razorpay.webhook'
@@ -209,6 +210,11 @@ const ApiAtlasPreviewRoute = ApiAtlasPreviewRouteImport.update({
   path: '/api/atlas/preview',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAwAuditRoute = ApiAwAuditRouteImport.update({
+  id: '/api/aw/audit',
+  path: '/api/aw/audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAwPrecheckRoute = ApiAwPrecheckRouteImport.update({
   id: '/api/aw/precheck',
   path: '/api/aw/precheck',
@@ -282,6 +288,7 @@ export interface FileRoutesByFullPath {
   '/atlas/': typeof AtlasIndexRoute
   '/current-affairs/': typeof CurrentAffairsIndexRoute
   '/api/atlas/preview': typeof ApiAtlasPreviewRoute
+  '/api/aw/audit': typeof ApiAwAuditRoute
   '/api/aw/precheck': typeof ApiAwPrecheckRoute
   '/api/ca/tick': typeof ApiCaTickRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
@@ -323,6 +330,7 @@ export interface FileRoutesByTo {
   '/atlas': typeof AtlasIndexRoute
   '/current-affairs': typeof CurrentAffairsIndexRoute
   '/api/atlas/preview': typeof ApiAtlasPreviewRoute
+  '/api/aw/audit': typeof ApiAwAuditRoute
   '/api/aw/precheck': typeof ApiAwPrecheckRoute
   '/api/ca/tick': typeof ApiCaTickRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
@@ -366,6 +374,7 @@ export interface FileRoutesById {
   '/atlas/': typeof AtlasIndexRoute
   '/current-affairs/': typeof CurrentAffairsIndexRoute
   '/api/atlas/preview': typeof ApiAtlasPreviewRoute
+  '/api/aw/audit': typeof ApiAwAuditRoute
   '/api/aw/precheck': typeof ApiAwPrecheckRoute
   '/api/ca/tick': typeof ApiCaTickRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
@@ -409,6 +418,7 @@ export interface FileRouteTypes {
     | '/atlas/'
     | '/current-affairs/'
     | '/api/atlas/preview'
+    | '/api/aw/audit'
     | '/api/aw/precheck'
     | '/api/ca/tick'
     | '/api/razorpay/webhook'
@@ -450,6 +460,7 @@ export interface FileRouteTypes {
     | '/atlas'
     | '/current-affairs'
     | '/api/atlas/preview'
+    | '/api/aw/audit'
     | '/api/aw/precheck'
     | '/api/ca/tick'
     | '/api/razorpay/webhook'
@@ -492,6 +503,7 @@ export interface FileRouteTypes {
     | '/atlas/'
     | '/current-affairs/'
     | '/api/atlas/preview'
+    | '/api/aw/audit'
     | '/api/aw/precheck'
     | '/api/ca/tick'
     | '/api/razorpay/webhook'
@@ -534,6 +546,7 @@ export interface RootRouteChildren {
   AtlasIndexRoute: typeof AtlasIndexRoute
   CurrentAffairsIndexRoute: typeof CurrentAffairsIndexRoute
   ApiAtlasPreviewRoute: typeof ApiAtlasPreviewRoute
+  ApiAwAuditRoute: typeof ApiAwAuditRoute
   ApiAwPrecheckRoute: typeof ApiAwPrecheckRoute
   ApiCaTickRoute: typeof ApiCaTickRoute
   ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
@@ -770,6 +783,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAtlasPreviewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/aw/audit': {
+      id: '/api/aw/audit'
+      path: '/api/aw/audit'
+      fullPath: '/api/aw/audit'
+      preLoaderRoute: typeof ApiAwAuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/aw/precheck': {
       id: '/api/aw/precheck'
       path: '/api/aw/precheck'
@@ -872,6 +892,7 @@ const rootRouteChildren: RootRouteChildren = {
   AtlasIndexRoute: AtlasIndexRoute,
   CurrentAffairsIndexRoute: CurrentAffairsIndexRoute,
   ApiAtlasPreviewRoute: ApiAtlasPreviewRoute,
+  ApiAwAuditRoute: ApiAwAuditRoute,
   ApiAwPrecheckRoute: ApiAwPrecheckRoute,
   ApiCaTickRoute: ApiCaTickRoute,
   ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,

@@ -30,6 +30,7 @@ import {
 import type { CopyCard, StaffDesk } from "@/lib/aw-staff.server";
 import { MentorCallsTab } from "@/components/aw-mentor-calls";
 import { PrecheckPanel, PrecheckResult } from "@/components/aw-precheck-panel";
+import { AuditPanel } from "@/components/aw-audit-panel";
 import { LOCK_HOURS, MAX_HELD, matchCheckedFiles } from "@/lib/aw-copies";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
@@ -588,6 +589,7 @@ function ApprovalCard({ c }: { c: CopyCard }) {
         )}
       </p>
       {c.ai_precheck && <PrecheckResult p={c.ai_precheck} compact />}
+      <AuditPanel copyId={c.id} initial={c.ai_audit} canRun={c.audit_on} />
       {c.feedback && (
         <p className="whitespace-pre-wrap rounded-xl bg-muted/60 p-2 text-sm">{c.feedback}</p>
       )}

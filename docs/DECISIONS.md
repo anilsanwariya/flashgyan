@@ -669,3 +669,25 @@ checking, and streaming keeps the request alive through a minute-long read.
 **Consequence:** migration `20261231140000_answer_writing_precheck.sql` (after the calls
 migration; safe to re-run) adds `ai_precheck` and `ai_precheck_at`. Before it runs the
 pre-check works but isn't kept.
+
+## ADR-036: The AI audit judges the checking, is run by the mentor, and only advises (15 December 2026)
+
+**Decision:** On a copy waiting for approval whose plan includes the AI audit, the mentor
+presses **AI audit of the checking**. The server sends the checked PDF, with the
+evaluator's marks and feedback and the question, to SAATHI's model with a fixed system
+prompt that judges the checking, not the answer: thoroughness out of 10, pages with
+comments, whether the marks look low, fair or high for the comments, up to four concerns
+and a one-line summary. Any concern, or marks that look low or high, makes the finding
+"look closely"; otherwise "checking looks fine". The result streams with pings (shared
+with the pre-check in `aw-ai-stream.server.ts`) and is kept on the copy
+(`aw_copies.ai_audit`). Only mentors see it, and it never approves or sends back by
+itself. It works on daily answers and full papers alike.
+
+**Reason:** the mentor's approval is the quality gate, so the audit helps there, at the
+moment of deciding, and spends AI only on copies a mentor is looking at. Keeping it
+advisory avoids an AI rejecting an evaluator's honest work, and keeping the system prompt
+identical across calls lets prompt caching work.
+
+**Consequence:** migration `20261231150000_answer_writing_audit.sql` (after the pre-check
+migration; safe to re-run) adds `ai_audit` and `ai_audit_at`. Before it runs the audit
+works but isn't kept.

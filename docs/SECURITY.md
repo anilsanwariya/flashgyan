@@ -114,6 +114,15 @@ function must check the role** (checked for every function on 14 December 2026).
 - The copy's PDF goes to the AI provider SAATHI already uses; the result is kept on the
   copy for staff and never shown to the student.
 
+### AI audit
+
+- `/api/aw/audit` needs a signed-in session and an active mentor row, and runs only on a
+  copy waiting for approval (`review`) whose plan includes the audit and which has a
+  checked PDF of at most 20MB.
+- The checked PDF goes to the same AI provider; the result is kept on the copy for mentors
+  and never shown to the student or the evaluator. It is advice: approving or sending
+  back stays the mentor's decision.
+
 ### Mentorship calls
 
 - Calls are in `aw_calls` (service role only). A student reads and cancels only their own

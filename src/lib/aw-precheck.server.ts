@@ -17,6 +17,7 @@ import { saathiRpc } from "@/lib/saathi-ask.server";
 import { logEvent, store } from "@/lib/aw-copies.server";
 import { requireStaff } from "@/lib/aw-staff.server";
 import { precheckProblem, questionText, toBase64 } from "@/lib/aw-precheck";
+import { callerFrom, copyIdFrom, eventStream } from "@/lib/aw-ai-stream.server";
 
 const db = supabaseAdmin as unknown as SupabaseClient;
 
@@ -102,24 +103,10 @@ const FAILED: Record<"unreadable" | "too_short" | "failed", string> = {
 };
 
 export async function handleAwPrecheck(request: Request): Promise<Response> {
-  const token = /^Bearer\s+(\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-  let userId: string | undefined;
-  try {
-    userId = token ? (await supabaseAdmin.auth.getUser(token)).data.user?.id : undefined;
-  } catch {
-    return Response.json({ error: "Couldn't check your sign-in. Try again." }, { status: 503 });
-  }
-  if (!userId) return Response.json({ error: "Sign in again." }, { status: 401 });
-
-  let copyId: string;
-  try {
-    const body = (await request.json()) as { copy_id?: unknown };
-    if (typeof body.copy_id !== "string" || !/^[0-9a-f-]{36}$/.test(body.copy_id))
-      throw new Error();
-    copyId = body.copy_id;
-  } catch {
-    return Response.json({ error: "Invalid request." }, { status: 400 });
-  }
+  const userId = await callerFrom(request);
+  if (userId instanceof Response) return userId;
+  const copyId = await copyIdFrom(request);
+  if (copyId instanceof Response) return copyId;
 
   let prepared: Awaited<ReturnType<typeof prepare>>;
   try {
@@ -128,54 +115,36 @@ export async function handleAwPrecheck(request: Request): Promise<Response> {
     return Response.json({ error: (e as Error).message }, { status: 400 });
   }
 
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const emit = (event: PrecheckEvent) => {
-        try {
-          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-        } catch {
-          // the page was closed
-        }
-      };
-      const ping = setInterval(() => emit({ type: "ping" }), 15_000);
-      try {
-        const outcome = await checkAnswer({
-          apiKey: process.env.LOVABLE_API_KEY ?? "",
-          rpc: saathiRpc,
-          question: prepared.question,
-          marks: prepared.marks,
-          images: [{ media_type: "application/pdf", data: prepared.pdf }],
-          signal: request.signal,
-          onStage: (stage) => emit({ type: "stage", stage }),
-        });
-        if (!outcome.ok) {
-          emit({ type: "error", message: FAILED[outcome.reason] });
-          return;
-        }
-        const r = outcome.result;
-        const precheck: Precheck = {
-          result: r,
-          transcript: outcome.transcript,
-          length: lengthNote(r.words, r.wordLimit, r.language === "Hindi"),
-          at: new Date().toISOString(),
-        };
-        const { error } = await db
-          .from("aw_copies")
-          .update({ ai_precheck: precheck, ai_precheck_at: precheck.at })
-          .eq("id", prepared.copy.id);
-        await logEvent(prepared.copy.id, userId, "ai_precheck", `${r.awarded}/${r.outOf}`);
-        emit({ type: "done", precheck, saved: !error });
-      } catch (e) {
-        console.error("answer writing pre-check:", e);
-        emit({ type: "error", message: FAILED.failed });
-      } finally {
-        clearInterval(ping);
-        controller.close();
+  return eventStream<PrecheckEvent>(
+    "pre-check",
+    async (emit) => {
+      const outcome = await checkAnswer({
+        apiKey: process.env.LOVABLE_API_KEY ?? "",
+        rpc: saathiRpc,
+        question: prepared.question,
+        marks: prepared.marks,
+        images: [{ media_type: "application/pdf", data: prepared.pdf }],
+        signal: request.signal,
+        onStage: (stage) => emit({ type: "stage", stage }),
+      });
+      if (!outcome.ok) {
+        emit({ type: "error", message: FAILED[outcome.reason] });
+        return;
       }
+      const r = outcome.result;
+      const precheck: Precheck = {
+        result: r,
+        transcript: outcome.transcript,
+        length: lengthNote(r.words, r.wordLimit, r.language === "Hindi"),
+        at: new Date().toISOString(),
+      };
+      const { error } = await db
+        .from("aw_copies")
+        .update({ ai_precheck: precheck, ai_precheck_at: precheck.at })
+        .eq("id", prepared.copy.id);
+      await logEvent(prepared.copy.id, userId, "ai_precheck", `${r.awarded}/${r.outOf}`);
+      emit({ type: "done", precheck, saved: !error });
     },
-  });
-  return new Response(stream, {
-    headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" },
-  });
+    (emit) => emit({ type: "error", message: FAILED.failed }),
+  );
 }
