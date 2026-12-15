@@ -5,6 +5,8 @@ import { Link } from "@tanstack/react-router";
 import {
   BarChart3,
   BadgeIndianRupee,
+  FileStack,
+  MessageSquareQuote,
   ReceiptText,
   BookOpenCheck,
   CalendarRange,
@@ -70,6 +72,8 @@ export type AdminSectionId =
   | "bot.connection"
   | "bot.flashcards"
   | "bot.mcq"
+  | "aw.questions"
+  | "aw.copies"
   | "aw.plans"
   | "aw.sales"
   | "users"
@@ -280,6 +284,19 @@ export const ADMIN_GROUPS: { label: string; sections: SectionDef[] }[] = [
   {
     label: "Mains answer writing",
     sections: [
+      {
+        id: "aw.questions",
+        label: "Questions",
+        icon: MessageSquareQuote,
+        description:
+          "Each day's questions: typed, or as a photo or PDF, for the plans you choose. Students answer them that day only.",
+      },
+      {
+        id: "aw.copies",
+        label: "Copies",
+        icon: FileStack,
+        description: "Answer copies students sent, by status, with their codes.",
+      },
       {
         id: "aw.plans",
         label: "Plans",

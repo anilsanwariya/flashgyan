@@ -19,6 +19,7 @@ import {
   startPlanPurchase,
 } from "@/lib/aw-plans.functions";
 import type { Plan } from "@/lib/aw-plans.server";
+import { AnswerDesk } from "@/components/aw-student-desk";
 import {
   accountHref,
   signInWithTelegram,
@@ -196,9 +197,9 @@ function MyPlan() {
           </div>
         ))}
       </div>
-      <p className="mt-4 text-sm text-muted-foreground">
-        Daily questions and uploads open here soon. We'll tell you on Telegram when they start.
-      </p>
+      <div className="mt-6">
+        <AnswerDesk />
+      </div>
     </section>
   );
 }

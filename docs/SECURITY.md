@@ -79,6 +79,18 @@ function must check the role** (checked for every function on 14 December 2026).
   plans only through server functions that use their verified user id.
 - Refunds are made by hand in Razorpay, then recorded in Admin → Sales, which ends the plan.
 
+### Answer copies
+
+- Copies and question files are in the private `aw-copies` bucket, which has no policies:
+  only the server reads or writes it, and hands out signed links (10 minutes for a copy,
+  an hour for a question file) to the copy's student or an admin.
+- A student uploads to a signed link for their own copy's path only. When the copy is
+  sent, the server checks it is a PDF of at most 25 MB and 40 pages, and moves it to a
+  path that upload link can't write to, so a sent copy can't be swapped.
+- Limits are checked on the server: today's questions for the student's plans only, the
+  day's answer count, one copy per question, and one paper credit spent per full answer
+  sheet (a unique row per copy; a race that overspends gives the credit back).
+
 ### Secrets
 
 - Secrets live only in Lovable Cloud secrets; see `.env.example` for the list.

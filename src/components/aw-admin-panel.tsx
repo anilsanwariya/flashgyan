@@ -17,6 +17,7 @@ import {
   adminSetSaleStatus,
 } from "@/lib/aw-plans.functions";
 import type { Plan, PlanInput, SubscriptionStatus } from "@/lib/aw-plans.server";
+import { CopiesSection, QuestionsSection } from "@/components/aw-admin-questions";
 
 const rupees = (paise: number) =>
   `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -26,7 +27,11 @@ const dateText = (iso: string | null) =>
     ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
     : "—";
 
-export function AnswerWritingAdmin({ section }: { section: "plans" | "sales" }) {
+export function AnswerWritingAdmin({
+  section,
+}: {
+  section: "questions" | "copies" | "plans" | "sales";
+}) {
   const plans = useQuery({ queryKey: ["aw-admin-plans"], queryFn: () => adminGetPlans() });
   return (
     <div className="space-y-4">
@@ -48,6 +53,10 @@ export function AnswerWritingAdmin({ section }: { section: "plans" | "sales" }) 
         <Loader2 className="h-5 w-5 animate-spin" />
       ) : plans.error ? (
         <p className="text-sm text-destructive">{errText(plans.error)}</p>
+      ) : section === "questions" ? (
+        <QuestionsSection plans={plans.data?.plans ?? []} />
+      ) : section === "copies" ? (
+        <CopiesSection />
       ) : section === "plans" ? (
         <PlansSection plans={plans.data?.plans ?? []} ready={Boolean(plans.data?.ready)} />
       ) : (

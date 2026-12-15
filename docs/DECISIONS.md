@@ -574,3 +574,30 @@ plans open soon and the admin section asks for it. Secrets `RAZORPAY_KEY_ID`,
 `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`; until they are set, plans show
 "Payments open soon" and the admin can still give plans. In Razorpay, add the webhook
 `https://www.flashgyan.com/api/razorpay/webhook` for `payment.captured` and `order.paid`.
+
+## ADR-032: Answer copies are one PDF made in the browser, with a code on every page (15 December 2026)
+
+**Decision:** A student's answer (photos of pages, or a PDF) becomes **one PDF in the
+browser** (`aw-pdf.ts`, pdf-lib): photos are shrunk to 1800 px, pages joined in order,
+and every page is stamped at the top right with the copy's code and page number
+(`AW-001234 · 2/5`). It is uploaded straight to private storage with a signed link; the
+server only checks and files it.
+- **Codes** come from a database sequence (`aw_copies.code`), so they are short, unique
+  and readable aloud. They are in the file name too, so a copy checked in GoodNotes or
+  Samsung Notes and uploaded again finds its way back (`copyCodeIn`).
+- **Daily questions** are set for a day on **India time** and go to chosen plans (none
+  ticked: every plan with daily answers). A student answers that day's questions only,
+  up to their plans' answers a day; unused answers don't carry over. A copy started
+  before midnight can still be sent for 30 minutes after.
+- **Full answer sheets** from any test series spend one paper credit when sent, from the
+  plan that ends soonest.
+
+**Reason:** phones make large photos and the server has little time per request: doing the
+joining and shrinking on the phone keeps uploads small and the server fast, and the
+printed code is what keeps copies in the right place once evaluators work on them in
+other apps.
+
+**Consequence:** migration `20261231110000_answer_writing_copies.sql` (after the plans
+migration; safe to re-run) adds `aw_questions`, `aw_copies`, `aw_copy_events`,
+`aw_credits.copy_id` and the `aw-copies` bucket. Until it runs, students see "opens soon"
+and the admin's Questions and Copies sections ask for it.
