@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, FileText, Loader2, Paperclip, Send, X } from "lucid
 import { supabase } from "@/integrations/supabase/client";
 import { getMyCopyUrl, getStudentDesk, startCopy, submitCopy } from "@/lib/aw-copies.functions";
 import { COPY_STATUS_TEXT, MAX_COPY_PAGES } from "@/lib/aw-copies";
+import { ProgressPanel } from "@/components/aw-progress";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 const dayText = (iso: string) =>
@@ -141,6 +142,7 @@ export function AnswerDesk() {
         </section>
       )}
 
+      <ProgressPanel copies={d.copies} />
       <MyCopies copies={d.copies} />
     </div>
   );
