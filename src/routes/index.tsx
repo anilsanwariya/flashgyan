@@ -15,6 +15,7 @@ import {
   ListChecks,
   Lock,
   Newspaper,
+  PenLine,
   RotateCcw,
   Sparkles,
   Target,
@@ -828,7 +829,7 @@ function BannerCarousel({ banners }: { banners: HomeData["banners"] }) {
 
 function FeaturePicker({ settings }: { settings: HomeData["settings"] }) {
   const navigate = useNavigate();
-  if (settings.hide_flashcards && settings.hide_mcq_practice && settings.hide_mcq && settings.hide_saathi && settings.hide_atlas && settings.hide_current_affairs) return null;
+  if (settings.hide_flashcards && settings.hide_mcq_practice && settings.hide_mcq && settings.hide_saathi && settings.hide_atlas && settings.hide_current_affairs && settings.hide_answer_writing) return null;
   return (
     <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
       {!settings.hide_flashcards && <FeatureCard
@@ -871,6 +872,17 @@ function FeaturePicker({ settings }: { settings: HomeData["settings"] }) {
             icon={<Newspaper className="h-6 w-6 text-orange-600" />}
             gradient="bg-gradient-to-br from-orange-100 to-amber-50 border-orange-200"
             onClick={() => navigate({ to: "/current-affairs" })}
+          />
+        </div>
+      )}
+      {!settings.hide_answer_writing && (
+        <div className="md:col-span-2 lg:col-span-4">
+          <FeatureCard
+            title="RAS Mains Answer Writing"
+            subtitle="Write answers daily and get them checked by mentors, with marks and feedback."
+            icon={<PenLine className="h-6 w-6 text-teal-700" />}
+            gradient="bg-gradient-to-br from-teal-100 to-emerald-50 border-teal-200"
+            onClick={() => navigate({ to: "/answer-writing" })}
           />
         </div>
       )}

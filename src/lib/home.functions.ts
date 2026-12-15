@@ -34,7 +34,19 @@ export type HomeSettings = {
   hide_atlas: boolean;
   // The current affairs reader's card (false where the column isn't there yet).
   hide_current_affairs: boolean;
+  // RAS Mains answer writing's card. Hidden until its migration adds the column,
+  // because the feature can't sell plans before that.
+  hide_answer_writing: boolean;
 };
+
+// Columns added by later migrations, newest first. Reads and saves leave out any
+// the database doesn't have yet, so the homepage works before each migration runs.
+const OPTIONAL_COLUMNS = ["hide_answer_writing", "hide_current_affairs", "hide_atlas"] as const;
+type OptionalColumn = (typeof OPTIONAL_COLUMNS)[number];
+
+function missingColumn(message: string, among: readonly OptionalColumn[]) {
+  return among.find((c) => message.includes(c));
+}
 
 export type HomeData = {
   banners: HomeBanner[];
@@ -42,11 +54,9 @@ export type HomeData = {
 };
 
 function publicClient() {
-  return createClient<Database>(
-    process.env.SUPABASE_URL!,
-    process.env.SUPABASE_PUBLISHABLE_KEY!,
-    { auth: { storage: undefined, persistSession: false, autoRefreshToken: false } },
-  );
+  return createClient<Database>(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, {
+    auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
+  });
 }
 
 function publicUrl(supabase: ReturnType<typeof publicClient>, path: string) {
@@ -92,6 +102,7 @@ const DEFAULT_SETTINGS: HomeSettings = {
   hide_saathi: false,
   hide_atlas: false,
   hide_current_affairs: false,
+  hide_answer_writing: true,
 };
 
 export const getHomeData = createServerFn({ method: "GET" }).handler(
@@ -100,18 +111,17 @@ export const getHomeData = createServerFn({ method: "GET" }).handler(
     const COLS =
       "cta_label, cta_subtitle, cta_url, cta_caption, lock_flashcards, lock_mcq, lock_mcq_practice, lock_saathi, lock_cta, hide_app_store, hide_google_play, hide_flashcards, hide_mcq_practice, hide_mcq, hide_saathi";
     const readSettings = async () => {
-      const all = await supabase
-        .from("home_settings")
-        .select(`${COLS}, hide_atlas, hide_current_affairs`)
-        .eq("id", 1)
-        .maybeSingle();
-      // Before the current affairs migration: without its column.
-      if (!all.error || !/hide_current_affairs/.test(all.error.message)) return all;
-      const r = await supabase.from("home_settings").select(`${COLS}, hide_atlas`).eq("id", 1).maybeSingle();
-      // Before the atlas migration: the settings without its column.
-      if (r.error && /hide_atlas/.test(r.error.message))
-        return supabase.from("home_settings").select(COLS).eq("id", 1).maybeSingle();
-      return r;
+      let cols: OptionalColumn[] = [...OPTIONAL_COLUMNS];
+      for (;;) {
+        const r = await supabase
+          .from("home_settings")
+          .select([COLS, ...cols].join(", "))
+          .eq("id", 1)
+          .maybeSingle();
+        const missing = r.error && missingColumn(r.error.message, cols);
+        if (!missing) return r;
+        cols = cols.filter((c) => c !== missing);
+      }
     };
     const [{ data: banners, error: bErr }, { data: settings, error: sErr }] = await Promise.all([
       supabase
@@ -193,9 +203,7 @@ export const deleteHomeBanner = createServerFn({ method: "POST" })
 
 export const reorderHomeBanners = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z.object({ ids: z.array(z.string().uuid()).min(1) }).parse(d),
-  )
+  .inputValidator((d: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1) }).parse(d))
   .handler(async ({ data, context }) => {
     const admin = await assertAdmin(context.userId);
     for (let i = 0; i < data.ids.length; i++) {
@@ -230,48 +238,51 @@ export const updateHomeSettings = createServerFn({ method: "POST" })
         hide_saathi: z.boolean().optional(),
         hide_atlas: z.boolean().optional(),
         hide_current_affairs: z.boolean().optional(),
+        hide_answer_writing: z.boolean().optional(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     const admin = await assertAdmin(context.userId);
     const patch = {
-        cta_label: data.cta_label.trim(),
-        cta_subtitle: data.cta_subtitle.trim(),
-        cta_url: data.cta_url.trim(),
-        cta_caption: data.cta_caption.trim(),
-        lock_flashcards: data.lock_flashcards,
-        lock_mcq: data.lock_mcq,
-        lock_mcq_practice: data.lock_mcq_practice,
-        lock_saathi: data.lock_saathi,
-        lock_cta: data.lock_cta,
-        hide_app_store: data.hide_app_store,
-        hide_google_play: data.hide_google_play,
-        hide_flashcards: data.hide_flashcards,
-        hide_mcq_practice: data.hide_mcq_practice,
-        hide_mcq: data.hide_mcq,
-        hide_saathi: data.hide_saathi,
-        ...(data.hide_atlas !== undefined ? { hide_atlas: data.hide_atlas } : {}),
-        ...(data.hide_current_affairs !== undefined
-          ? { hide_current_affairs: data.hide_current_affairs }
-          : {}),
-        updated_at: new Date().toISOString(),
+      cta_label: data.cta_label.trim(),
+      cta_subtitle: data.cta_subtitle.trim(),
+      cta_url: data.cta_url.trim(),
+      cta_caption: data.cta_caption.trim(),
+      lock_flashcards: data.lock_flashcards,
+      lock_mcq: data.lock_mcq,
+      lock_mcq_practice: data.lock_mcq_practice,
+      lock_saathi: data.lock_saathi,
+      lock_cta: data.lock_cta,
+      hide_app_store: data.hide_app_store,
+      hide_google_play: data.hide_google_play,
+      hide_flashcards: data.hide_flashcards,
+      hide_mcq_practice: data.hide_mcq_practice,
+      hide_mcq: data.hide_mcq,
+      hide_saathi: data.hide_saathi,
+      ...(data.hide_atlas !== undefined ? { hide_atlas: data.hide_atlas } : {}),
+      ...(data.hide_current_affairs !== undefined
+        ? { hide_current_affairs: data.hide_current_affairs }
+        : {}),
+      ...(data.hide_answer_writing !== undefined
+        ? { hide_answer_writing: data.hide_answer_writing }
+        : {}),
+      updated_at: new Date().toISOString(),
     };
-    let { error } = await admin.from("home_settings").update(patch as never).eq("id", 1);
-    // Before the current affairs migration: saved without its column.
-    if (error && /hide_current_affairs/.test(error.message)) {
-      const { hide_current_affairs: _c, ...rest } = patch as typeof patch & {
-        hide_current_affairs?: boolean;
-      };
-      ({ error } = await admin.from("home_settings").update(rest as never).eq("id", 1));
-    }
-    // Before the atlas migration: saved without its column.
-    if (error && /hide_atlas/.test(error.message)) {
-      const { hide_atlas: _, hide_current_affairs: _c, ...rest } = patch as typeof patch & {
-        hide_atlas?: boolean;
-        hide_current_affairs?: boolean;
-      };
-      ({ error } = await admin.from("home_settings").update(rest as never).eq("id", 1));
+    // Columns the database doesn't have yet are left out of the save.
+    const row: Record<string, unknown> = { ...patch };
+    let { error } = await admin
+      .from("home_settings")
+      .update(row as never)
+      .eq("id", 1);
+    for (;;) {
+      const missing = error && missingColumn(error.message, OPTIONAL_COLUMNS);
+      if (!missing || !(missing in row)) break;
+      delete row[missing];
+      ({ error } = await admin
+        .from("home_settings")
+        .update(row as never)
+        .eq("id", 1));
     }
     if (error) throw new Error(error.message);
     return { ok: true };

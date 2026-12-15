@@ -11,6 +11,19 @@ test("homepage shows the pitch and a tagged Play Store link", async ({ page }) =
   await expect(play).toHaveAttribute("href", /utm_medium%3Dhome_badge/);
   // The current affairs reader's card (shown unless hidden in Home settings).
   await expect(page.getByRole("button", { name: /Current Affairs/ })).toBeVisible();
+  // RAS Mains answer writing's card (shown here; it starts hidden on the live site).
+  await expect(page.getByRole("button", { name: /RAS Mains Answer Writing/ })).toBeVisible();
+});
+
+test("answer writing lists only plans on sale, with GST-inclusive prices", async ({ page }) => {
+  await page.goto("/answer-writing");
+  await expect(page.getByRole("heading", { name: "RAS Mains Answer Writing" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Daily Answer Writing" })).toBeVisible();
+  await expect(page.getByText("₹499").first()).toBeVisible();
+  await expect(page.getByText("Prices include GST.")).toBeVisible();
+  await expect(page.getByText("Hidden Draft Plan")).toHaveCount(0);
+  // No Razorpay keys in the tests: buying waits until payments are set up.
+  await expect(page.getByRole("button", { name: "Payments open soon" })).toBeDisabled();
 });
 
 test("homepage shows the right install prompt for the device", async ({ page }, testInfo) => {

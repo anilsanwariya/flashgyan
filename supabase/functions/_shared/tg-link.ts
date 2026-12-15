@@ -5,7 +5,7 @@
 // Tables whose rows belong to a student account (a `user_id` column). When a
 // Telegram-only account is merged into a website account, its rows move over.
 // Add each new student table here.
-export const STUDENT_TABLES: string[] = [];
+export const STUDENT_TABLES: string[] = ["aw_subscriptions", "aw_credits"];
 
 // Telegram-only accounts get this kind of address; no mail is ever sent to it.
 export const PLACEHOLDER_DOMAIN = "telegram.flashgyan.com";

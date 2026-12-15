@@ -95,6 +95,7 @@ docs/                     Project documentation (this folder)
 | Notes books | admin only | `notes-*.ts` | `notes_` |
 | Telegram bot | Telegram | edge function, `bot-*.functions.ts` | `bot_` |
 | North-star count | `summary`, `mcq-result.$testId`; Admin → Practice sessions | `practice-sessions*.ts` | `practice_sessions_daily` |
+| Mains answer writing | `answer-writing.tsx`; Admin → Mains answer writing (`aw-admin-panel.tsx`) | `aw-plans*.ts`, `razorpay.ts`, `api.razorpay.webhook` | `aw_` |
 | Student accounts | `account.tsx`; Telegram auto sign-in at the root (`hooks/use-student.tsx`) | `accounts*.ts`, `_shared/tg-link.ts` (shared with the bot's `/start link_<code>`) | `profiles.user_id`, `bot_settings` (`tg_link:` codes) |
 | Admin roles, AI cost | `/admin` | `ai-usage*.ts` | `user_roles`, `ai_usage` |
 

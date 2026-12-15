@@ -140,6 +140,7 @@ import { CurrentAffairsPanel, type CaSection } from "@/components/current-affair
 import { HomePanel } from "@/components/home-panel";
 import { AiUsagePanel } from "@/components/ai-usage-panel";
 import { PracticeSessionsPanel } from "@/components/practice-sessions-panel";
+import { AnswerWritingAdmin } from "@/components/aw-admin-panel";
 import { SignInSecurityPanel } from "@/components/admin-mfa";
 import { AtlasPanel } from "@/components/atlas-panel";
 import { FlashStudio } from "@/components/flash-studio-panel";
@@ -294,6 +295,8 @@ function Admin() {
         <SaathiAnswersPanel />
       ) : section.startsWith("ca.") ? (
         <CurrentAffairsPanel section={section.slice(3) as CaSection} />
+      ) : section.startsWith("aw.") ? (
+        <AnswerWritingAdmin section={section.slice(3) as "plans" | "sales"} />
       ) : section === "users" ? (
         <TelegramUsersPanel />
       ) : section === "sessions" ? (

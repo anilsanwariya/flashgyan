@@ -543,3 +543,34 @@ runs, nobody is signed in through Telegram and "Continue with Telegram" / "Conne
 Telegram" ask for it. Supabase Auth must allow sign-ups, with email confirmation on and
 Google enabled (see SECURITY.md). Any account passes the admin area's sign-in check, so
 every admin server function must keep its role check.
+
+## ADR-031: RAS Mains answer writing is sold on the website, through Razorpay (15 December 2026)
+
+**Decision:** The website sells mentor services: RAS Mains answer writing plans, paid
+with Razorpay Checkout (test mode first). This is the one exception to paid features
+living in the Android app.
+- **Plans** (`aw_plans`) are made by the admin: price in paise **with GST included**,
+  validity in days, answers a day (unused ones expire daily), full paper checks and
+  mentorship calls as credits, AI pre-check and audit, on sale or not.
+- **A purchase** (`aw_subscriptions`) keeps a copy of the plan as bought, so later edits
+  don't change it. It starts as pending with a Razorpay order and becomes active when
+  checkout's signed reply or Razorpay's webhook arrives, whichever comes first.
+- **Credits** (`aw_credits`) are a ledger, granted once per purchase, and count only while
+  their plan is active. Expiry is worked out from `ends_at`, so no job has to run.
+- **The admin can give a plan** (a sale made elsewhere, a free plan, a replacement) and
+  records **refunds by hand** after making them in Razorpay.
+- **Buying needs an account** (ADR-030). In Telegram, "Buy" makes a Telegram-only
+  account if needed; elsewhere the student signs in and comes back.
+- The homepage card **starts hidden** (`home_settings.hide_answer_writing` defaults to
+  true), so nothing is advertised before plans and Razorpay are ready.
+
+**Reason:** answer checking is a service by people, sold to students who arrive on the
+website and in Telegram, where Play billing can't be used. Razorpay is common in India
+and works in Telegram's in-app browser.
+
+**Consequence:** migration `20261231100000_answer_writing_plans.sql`, after
+`20261231090000_student_accounts.sql` (both safe to re-run). Until it runs, the page says
+plans open soon and the admin section asks for it. Secrets `RAZORPAY_KEY_ID`,
+`RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`; until they are set, plans show
+"Payments open soon" and the admin can still give plans. In Razorpay, add the webhook
+`https://www.flashgyan.com/api/razorpay/webhook` for `payment.captured` and `order.paid`.

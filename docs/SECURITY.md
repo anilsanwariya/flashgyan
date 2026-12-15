@@ -65,6 +65,20 @@ function must check the role** (checked for every function on 14 December 2026).
   the magazine renderer and shown in a shadow root. Its practice tests are made by the
   tick only for those days, and removed when a day is taken off.
 
+### Payments (Razorpay)
+
+- The price always comes from the plan on the server; the browser only names the plan.
+- A purchase starts only after its signature checks out: checkout's
+  `order_id|payment_id` signed with `RAZORPAY_KEY_SECRET`, or the webhook body signed
+  with `RAZORPAY_WEBHOOK_SECRET` (`src/lib/razorpay.ts`, compared in constant time). The
+  webhook also checks the amount paid against the order.
+- Starting a plan is once only: the row moves from pending to active in one conditional
+  update, and credits have a unique grant per purchase and kind, so checkout and the
+  webhook arriving together can't double anything.
+- The `aw_` tables are closed to the public and signed-in keys; students read their own
+  plans only through server functions that use their verified user id.
+- Refunds are made by hand in Razorpay, then recorded in Admin → Sales, which ends the plan.
+
 ### Secrets
 
 - Secrets live only in Lovable Cloud secrets; see `.env.example` for the list.
