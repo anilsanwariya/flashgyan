@@ -61,7 +61,7 @@ the result page. Each session counts once; no student is identified.
 | Rajasthan Atlas | Interactive map: districts, places, themes (also from the notes: folk deities, sakas, fair calendar, painting schools), quizzes, drills, daily challenge, compare, then and now, one-page sheets, revision cards | `/atlas/...` |
 | Telegram bot | Flashcards, MCQ quizzes, daily quiz with streaks, `/ask` (SAATHI), `/answer`, `/check` (answer marking), admin-defined commands | Telegram |
 | Telegram channel | Daily current affairs magazine, quizzes, image cards | Set in Admin → Magazine settings |
-| RAS Mains answer writing | Plans (daily answers, full paper checks, mentorship calls) bought with Razorpay, prices with GST; "Your plan" shows credits. Uploading and checking copies come next | `/answer-writing` |
+| RAS Mains answer writing | Plans (daily answers, full paper checks, mentorship calls) bought with Razorpay, prices with GST. With a plan: today's questions (answer that day, up to the plan's daily number), sending a full answer sheet from any test series (uses one check), photos or a PDF joined into one copy with its code (AW-001234) on every page, and "Your copies" with status and downloads. Checking by evaluators and mentors comes next | `/answer-writing` |
 | Account | Sign in with Google or a verified email; in Telegram, signed in by itself once Telegram is connected (or "Continue with Telegram"). Needed for paid features | `/account` |
 
 Free study needs **no account**: progress is kept on the device, and inside the Telegram
@@ -81,7 +81,7 @@ website and in Telegram.
 | Current affairs | Daily, monthly and custom bilingual magazines; collection from news sites; News in brief (one-line stories for routine news); Words in the News (exam-style example sentences, posted to one or more Telegram channels by language) and GK image cards; scheme register |
 | Syllabus and exam papers | Official syllabi; RPSC/RSSB past papers with answer keys, as a question bank exported to the app |
 | Telegram bot | Broadcasts, commands, auto-replies, stats, users, webhook connection |
-| Mains answer writing | Plans (price, validity, answers a day, full paper checks, calls, AI options, on sale); sales: give a plan by hand, record refunds made in Razorpay |
+| Mains answer writing | Questions for each day (typed, or a photo or PDF) for chosen plans; every copy sent, by status; plans (price, validity, answers a day, full paper checks, calls, AI options, on sale); sales: give a plan by hand, record refunds made in Razorpay |
 | System | AI usage and cost |
 
 ## Out of scope for the website

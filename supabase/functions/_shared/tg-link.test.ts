@@ -74,7 +74,7 @@ Deno.test("merges a Telegram-only account into the website account", async () =>
   equal(await linkTelegram(db, 1, "web"), "merged");
   equal(db.profiles[0].user_id, "web");
   equal(db.deleted, ["tg"]);
-  equal(db.moved, ["aw_subscriptions:tg->web", "aw_credits:tg->web"]);
+  equal(db.moved, ["aw_subscriptions:tg->web", "aw_credits:tg->web", "aw_copies:tg->web"]);
 });
 
 Deno.test("never takes a Telegram from another real account", async () => {

@@ -296,7 +296,7 @@ function Admin() {
       ) : section.startsWith("ca.") ? (
         <CurrentAffairsPanel section={section.slice(3) as CaSection} />
       ) : section.startsWith("aw.") ? (
-        <AnswerWritingAdmin section={section.slice(3) as "plans" | "sales"} />
+        <AnswerWritingAdmin section={section.slice(3) as "questions" | "copies" | "plans" | "sales"} />
       ) : section === "users" ? (
         <TelegramUsersPanel />
       ) : section === "sessions" ? (
