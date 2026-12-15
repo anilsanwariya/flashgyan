@@ -106,6 +106,17 @@ function must check the role** (checked for every function on 14 December 2026).
 - Students see marks, feedback and the checked copy only once the copy is approved.
 - Earnings are one row per copy (unique), written by the server at approval.
 
+### Mentorship calls
+
+- Calls are in `aw_calls` (service role only). A student reads and cancels only their own
+  calls, and only before a time is set. Mentor actions check an active mentor row; a
+  mentor moves, cancels or finishes only the calls they took, and taking a request is a
+  conditional update, so two mentors can't both take it.
+- A call spends one call credit (a unique row per call; a race that overspends removes
+  the call). Cancelling before the call gives it back; a missed call keeps it.
+- Meeting links must be https. The student's phone number is shown to mentors and the
+  admin only.
+
 ### Secrets
 
 - Secrets live only in Lovable Cloud secrets; see `.env.example` for the list.

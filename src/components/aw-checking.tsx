@@ -28,6 +28,7 @@ import {
   takeCopy,
 } from "@/lib/aw-staff.functions";
 import type { CopyCard, StaffDesk } from "@/lib/aw-staff.server";
+import { MentorCallsTab } from "@/components/aw-mentor-calls";
 import { LOCK_HOURS, MAX_HELD, matchCheckedFiles } from "@/lib/aw-copies";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
@@ -45,7 +46,7 @@ const when = (iso: string | null) =>
 
 const DESK_KEY = ["aw-staff-desk"];
 
-type Tab = "mine" | "queue" | "review" | "team";
+type Tab = "mine" | "queue" | "review" | "calls" | "team";
 
 export function CheckingDesk() {
   const desk = useQuery({ queryKey: DESK_KEY, queryFn: () => getStaffDesk() });
@@ -76,6 +77,7 @@ export function CheckingDesk() {
     ...(mentor
       ? [
           { id: "review" as const, label: "To approve", n: d.review.length },
+          { id: "calls" as const, label: "Calls" },
           { id: "team" as const, label: "Team" },
         ]
       : []),
@@ -106,6 +108,7 @@ export function CheckingDesk() {
       {tab === "mine" && <MyCopies d={d} />}
       {tab === "queue" && <Queue d={d} />}
       {tab === "review" && mentor && <Approvals copies={d.review} />}
+      {tab === "calls" && mentor && <MentorCallsTab />}
       {tab === "team" && mentor && <Team d={d} />}
     </div>
   );
@@ -123,7 +126,7 @@ function Summary({ d }: { d: StaffDesk }) {
   const late = [...d.mine, ...d.queue].filter((c) => c.late).length;
   const items = [
     { label: d.me!.role === "mentor" ? "Mentor" : "Evaluator", value: d.me!.name || "You" },
-    { label: "Checked and approved", value: String(d.earned.copies) },
+    { label: "Copies and calls done", value: String(d.earned.copies) },
     { label: "Earned, not paid yet", value: rupees(d.earned.unpaid_paise) },
     { label: "Paid", value: rupees(d.earned.paid_paise) },
   ];

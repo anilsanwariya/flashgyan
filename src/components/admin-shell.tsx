@@ -8,6 +8,7 @@ import {
   FileStack,
   MessageSquareQuote,
   ReceiptText,
+  PhoneCall,
   UserCheck,
   BookOpenCheck,
   CalendarRange,
@@ -78,6 +79,7 @@ export type AdminSectionId =
   | "aw.plans"
   | "aw.sales"
   | "aw.staff"
+  | "aw.calls"
   | "users"
   | "sessions"
   | "security"
@@ -319,6 +321,13 @@ export const ADMIN_GROUPS: { label: string; sections: SectionDef[] }[] = [
         icon: UserCheck,
         description:
           "Evaluators and mentors who check copies: their pay per copy, current and done work, and what they've earned.",
+      },
+      {
+        id: "aw.calls",
+        label: "Calls",
+        icon: PhoneCall,
+        description:
+          "Mentorship calls students asked for, when they're set, and how they went. Mentors set the times on the checking page.",
       },
     ],
   },
