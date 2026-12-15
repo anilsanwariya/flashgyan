@@ -8,6 +8,7 @@ import {
   FileStack,
   MessageSquareQuote,
   ReceiptText,
+  UserCheck,
   BookOpenCheck,
   CalendarRange,
   ClipboardList,
@@ -76,6 +77,7 @@ export type AdminSectionId =
   | "aw.copies"
   | "aw.plans"
   | "aw.sales"
+  | "aw.staff"
   | "users"
   | "sessions"
   | "security"
@@ -310,6 +312,13 @@ export const ADMIN_GROUPS: { label: string; sections: SectionDef[] }[] = [
         icon: ReceiptText,
         description:
           "Plans bought and given: give a plan by hand, and record refunds made in Razorpay.",
+      },
+      {
+        id: "aw.staff",
+        label: "Staff",
+        icon: UserCheck,
+        description:
+          "Evaluators and mentors who check copies: their pay per copy, current and done work, and what they've earned.",
       },
     ],
   },

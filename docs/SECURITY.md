@@ -91,6 +91,21 @@ function must check the role** (checked for every function on 14 December 2026).
   day's answer count, one copy per question, and one paper credit spent per full answer
   sheet (a unique row per copy; a race that overspends gives the credit back).
 
+### Checking staff
+
+- Evaluators and mentors are rows in `aw_staff` (service role only), added by an admin.
+  Every staff server function looks up the caller's active row first; mentor actions
+  (approve, send back, see any copy) need the mentor role. Admin staff functions check the
+  admin role with MFA.
+- An evaluator can open, upload to and mark only copies they hold. Taking a copy is one
+  conditional update, so two people can't take the same copy; a hold lasts 24 hours and
+  then the copy goes back to the queue.
+- A checked upload goes to a fresh `checked/<code>-<time>.pdf` path from a signed link; the
+  server accepts it only for the held copy with that code and checks it is a PDF within
+  the limits.
+- Students see marks, feedback and the checked copy only once the copy is approved.
+- Earnings are one row per copy (unique), written by the server at approval.
+
 ### Secrets
 
 - Secrets live only in Lovable Cloud secrets; see `.env.example` for the list.

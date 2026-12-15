@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as AnswerWritingRouteImport } from './routes/answer-writing'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as CheckingRouteImport } from './routes/checking'
 import { Route as FlashcardsRouteImport } from './routes/flashcards'
 import { Route as McqPracticeRouteImport } from './routes/mcq-practice'
 import { Route as McqTestsRouteImport } from './routes/mcq-tests'
@@ -70,6 +71,11 @@ const AnswerWritingRoute = AnswerWritingRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CheckingRoute = CheckingRouteImport.update({
+  id: '/checking',
+  path: '/checking',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FlashcardsRoute = FlashcardsRouteImport.update({
@@ -243,6 +249,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AccountRoute
   '/answer-writing': typeof AnswerWritingRoute
   '/auth': typeof AuthRoute
+  '/checking': typeof CheckingRoute
   '/flashcards': typeof FlashcardsRoute
   '/mcq-practice': typeof McqPracticeRoute
   '/mcq-tests': typeof McqTestsRoute
@@ -282,6 +289,7 @@ export interface FileRoutesByTo {
   '/account': typeof AccountRoute
   '/answer-writing': typeof AnswerWritingRoute
   '/auth': typeof AuthRoute
+  '/checking': typeof CheckingRoute
   '/flashcards': typeof FlashcardsRoute
   '/mcq-practice': typeof McqPracticeRoute
   '/mcq-tests': typeof McqTestsRoute
@@ -323,6 +331,7 @@ export interface FileRoutesById {
   '/account': typeof AccountRoute
   '/answer-writing': typeof AnswerWritingRoute
   '/auth': typeof AuthRoute
+  '/checking': typeof CheckingRoute
   '/flashcards': typeof FlashcardsRoute
   '/mcq-practice': typeof McqPracticeRoute
   '/mcq-tests': typeof McqTestsRoute
@@ -364,6 +373,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/answer-writing'
     | '/auth'
+    | '/checking'
     | '/flashcards'
     | '/mcq-practice'
     | '/mcq-tests'
@@ -403,6 +413,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/answer-writing'
     | '/auth'
+    | '/checking'
     | '/flashcards'
     | '/mcq-practice'
     | '/mcq-tests'
@@ -443,6 +454,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/answer-writing'
     | '/auth'
+    | '/checking'
     | '/flashcards'
     | '/mcq-practice'
     | '/mcq-tests'
@@ -484,6 +496,7 @@ export interface RootRouteChildren {
   AccountRoute: typeof AccountRoute
   AnswerWritingRoute: typeof AnswerWritingRoute
   AuthRoute: typeof AuthRoute
+  CheckingRoute: typeof CheckingRoute
   FlashcardsRoute: typeof FlashcardsRoute
   McqPracticeRoute: typeof McqPracticeRoute
   McqTestsRoute: typeof McqTestsRoute
@@ -553,6 +566,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/checking': {
+      id: '/checking'
+      path: '/checking'
+      fullPath: '/checking'
+      preLoaderRoute: typeof CheckingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/flashcards': {
@@ -806,6 +826,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccountRoute: AccountRoute,
   AnswerWritingRoute: AnswerWritingRoute,
   AuthRoute: AuthRoute,
+  CheckingRoute: CheckingRoute,
   FlashcardsRoute: FlashcardsRoute,
   McqPracticeRoute: McqPracticeRoute,
   McqTestsRoute: McqTestsRoute,
