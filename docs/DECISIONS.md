@@ -691,3 +691,26 @@ identical across calls lets prompt caching work.
 **Consequence:** migration `20261231150000_answer_writing_audit.sql` (after the pre-check
 migration; safe to re-run) adds `ai_audit` and `ai_audit_at`. Before it runs the audit
 works but isn't kept.
+
+## ADR-037: Copies are checked in the browser by writing marks into the PDF on the device (16 December 2026)
+
+**Decision:** The checking desk's **Check in browser** opens the copy's pages (pdf.js) with
+a pen, highlighter, text notes, ticks and crosses, an eraser, undo and zoom. Marks are
+kept as shapes in page units, and **Save checked copy** writes them into the PDF with
+pdf-lib (lines as vector paths, text as a sharp image so Hindi comes out as typed) and
+uploads it through the existing checked-upload flow, replacing any earlier checked PDF.
+Nothing changes on the server or in the database. While checking, the marks are kept in
+the browser's local storage per copy; marks on the answer stay editable after saving. A
+checked PDF uploaded later from a notes app wins over an older draft, and checking can go
+on over such a PDF (those marks are then flattened into the new one). With a stylus, the
+stylus writes and a finger scrolls, so a resting palm doesn't mark the page; without one,
+a finger writes and two fingers scroll.
+
+**Reason:** evaluators without a tablet notes app, or on a laptop, can check without
+downloading and re-uploading, and the result is the same kind of checked PDF the rest of
+the flow (mentor approval, AI audit, student download) already handles. Doing it on the
+device keeps the server simple and the original pages untouched, and the copy code stamp
+stays on every page.
+
+**Consequence:** no migration. A draft lives only on the device it was made on; saving is
+what shares the checking.

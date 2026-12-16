@@ -1,7 +1,7 @@
 // The checking desk for evaluators and mentors: the queue of sent copies, the
 // copies they hold (download, check, upload, mark, send on), and for mentors
 // the approvals and the team's work.
-import { useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -11,6 +11,7 @@ import {
   FileUp,
   Hand,
   Loader2,
+  PenLine,
   RotateCcw,
   Send,
   Undo2,
@@ -47,6 +48,9 @@ const when = (iso: string | null) =>
     : "";
 
 const DESK_KEY = ["aw-staff-desk"];
+
+// The in-browser checker (pdf.js, pdf-lib), loaded only when opened.
+const Annotator = lazy(() => import("@/components/aw-annotator"));
 
 type Tab = "mine" | "queue" | "review" | "calls" | "team";
 
@@ -153,6 +157,14 @@ function Summary({ d }: { d: StaffDesk }) {
       )}
     </div>
   );
+}
+
+// A copy's PDF as bytes, for the in-browser checker.
+async function downloadCopy(id: string, which: "answer" | "checked") {
+  const { url } = await getStaffCopyUrl({ data: { copy_id: id, which } });
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Couldn't download the copy.");
+  return new Uint8Array(await res.arrayBuffer());
 }
 
 async function openCopy(id: string, which: "answer" | "checked") {
@@ -266,7 +278,8 @@ async function uploadChecked(copyId: string, file: File) {
     .from("aw-copies")
     .uploadToSignedUrl(up.path, up.token, file, { contentType: "application/pdf" });
   if (error) throw new Error(error.message);
-  return attachChecked({ data: { copy_id: copyId, path: up.path } });
+  const res = await attachChecked({ data: { copy_id: copyId, path: up.path } });
+  return { ...res, path: up.path };
 }
 
 function MyCopies({ d }: { d: StaffDesk }) {
@@ -311,10 +324,15 @@ function MyCopies({ d }: { d: StaffDesk }) {
 function HowTo() {
   return (
     <details className="rounded-2xl border border-border/60 bg-white/50 dark:bg-black/20 p-3 text-sm">
-      <summary className="cursor-pointer font-semibold">
-        Checking in GoodNotes or Samsung Notes
-      </summary>
-      <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
+      <summary className="cursor-pointer font-semibold">How to check a copy</summary>
+      <p className="mt-2 text-muted-foreground">
+        <span className="font-semibold text-foreground">In the browser:</span> press "Check in
+        browser" on the copy, mark it with the pen, highlighter, text, ticks and crosses, and press
+        "Save checked copy". With a stylus, the stylus writes and a finger scrolls; otherwise two
+        fingers scroll. Your marks are kept on this device until you save, and stay editable after.
+      </p>
+      <p className="mt-2 font-semibold">In GoodNotes or Samsung Notes:</p>
+      <ol className="mt-1 list-decimal space-y-1 pl-5 text-muted-foreground">
         <li>Download the answer. The file is named after its copy code, like AW-001234.pdf.</li>
         <li>Open it in your notes app, write your marks and comments on the pages.</li>
         <li>
@@ -399,6 +417,8 @@ function CheckCard({ c, mentor }: { c: CopyCard; mentor: boolean }) {
   const [max, setMax] = useState(c.max_marks === null ? "" : String(c.max_marks));
   const [feedback, setFeedback] = useState(c.feedback);
   const [busy, setBusy] = useState("");
+  const [checking, setChecking] = useState(false);
+  const download = useCallback((which: "answer" | "checked") => downloadCopy(c.id, which), [c.id]);
 
   async function run(label: string, fn: () => Promise<unknown>, done: string) {
     setBusy(label);
@@ -424,6 +444,14 @@ function CheckCard({ c, mentor }: { c: CopyCard; mentor: boolean }) {
       )}
       <PrecheckPanel copyId={c.id} initial={c.ai_precheck} canRun={c.precheck_on} />
       <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={Boolean(busy)}
+          onClick={() => setChecking(true)}
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-teal-700 px-3 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          <PenLine className="h-4 w-4" /> Check in browser
+        </button>
         <button
           type="button"
           onClick={() => void openCopy(c.id, "answer")}
@@ -543,6 +571,28 @@ function CheckCard({ c, mentor }: { c: CopyCard; mentor: boolean }) {
           <Undo2 className="h-4 w-4" /> Put back
         </button>
       </div>
+      {checking && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80">
+              <Loader2 className="h-6 w-6 animate-spin" />
+            </div>
+          }
+        >
+          <Annotator
+            copyId={c.id}
+            code={c.code}
+            checkedPath={c.checked_path}
+            download={download}
+            upload={(file) => uploadChecked(c.id, file)}
+            onClose={() => setChecking(false)}
+            onSaved={() => {
+              setChecking(false);
+              void qc.invalidateQueries({ queryKey: DESK_KEY });
+            }}
+          />
+        </Suspense>
+      )}
     </li>
   );
 }
