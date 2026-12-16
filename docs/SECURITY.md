@@ -103,6 +103,12 @@ function must check the role** (checked for every function on 14 December 2026).
 - A checked upload goes to a fresh `checked/<code>-<time>.pdf` path from a signed link; the
   server accepts it only for the held copy with that code and checks it is a PDF within
   the limits.
+- Checking in the browser needs nothing new on the server: the page downloads the copy
+  through the same signed link as "Download answer", writes the marks into the PDF on the
+  device, and uploads it through the same checked-upload flow and checks. While checking,
+  the marks (no answer text or student details) are kept in that browser's local storage
+  under the copy's id, so a shared computer keeps a staff member's unsaved marks until
+  they save or clear the site's data.
 - Students see marks, feedback and the checked copy only once the copy is approved.
 - Earnings are one row per copy (unique), written by the server at approval.
 

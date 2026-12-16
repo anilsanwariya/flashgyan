@@ -34,6 +34,16 @@ class BinaryData {
   }
 }
 
+// A pdf.js document from PDF bytes, for pages drawn by the caller (checking
+// answer copies). pdf.js takes over the buffer, so pass a copy you don't need.
+export async function pdfDocument(data: Uint8Array) {
+  const lib = await pdfjs();
+  return lib.getDocument({
+    data,
+    BinaryDataFactory: BinaryData,
+  } as Parameters<typeof lib.getDocument>[0]).promise;
+}
+
 async function open(file: File) {
   const lib = await pdfjs();
   return lib.getDocument({
