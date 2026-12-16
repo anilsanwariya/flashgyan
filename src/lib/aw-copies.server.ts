@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { PDFDocument } from "pdf-lib";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { myAnswerWriting, studentNames, type Subscription } from "@/lib/aw-plans.server";
+import { testForStudent } from "@/lib/aw-series.server";
 import {
   MAX_COPY_BYTES,
   MAX_COPY_PAGES,
@@ -57,7 +58,7 @@ export type Copy = {
   id: string;
   code: string;
   user_id: string;
-  kind: "daily" | "paper";
+  kind: "daily" | "paper" | "test";
   question_id: string | null;
   title: string;
   subscription_id: string | null;
@@ -213,7 +214,10 @@ export type StartedCopy = {
 // it is submitted.
 export async function startCopy(
   userId: string,
-  input: { kind: "daily"; question_id: string } | { kind: "paper"; title: string },
+  input:
+    | { kind: "daily"; question_id: string }
+    | { kind: "paper"; title: string }
+    | { kind: "test"; test_id: string },
 ): Promise<StartedCopy> {
   const mine = await myAnswerWriting(userId);
   if (!mine.ready) throw new Error(COPIES_MIGRATION_NEEDED);
@@ -221,7 +225,25 @@ export async function startCopy(
 
   let subscriptionId: string;
   let existing: Copy | null = null;
-  if (input.kind === "daily") {
+  let title = input.kind === "paper" ? input.title.trim() : "";
+  let maxMarks: number | null = null;
+  if (input.kind === "test") {
+    // A test's answer sheet: part of the series, no credit spent.
+    const t = await testForStudent(mine.active, input.test_id, null);
+    const { data } = await db
+      .from("aw_copies")
+      .select(COPY_COLS)
+      .eq("user_id", userId)
+      .eq("kind", "test")
+      .eq("test_id", t.test.id)
+      .maybeSingle();
+    existing = (data as Copy | null) ?? null;
+    if (existing && existing.status !== "draft")
+      throw new Error("You've already sent your answer sheet for this test.");
+    subscriptionId = t.subscription_id;
+    title = t.title;
+    maxMarks = t.test.max_marks;
+  } else if (input.kind === "daily") {
     const q = await todaysQuestionFor(mine.active, input.question_id);
     const { data } = await db
       .from("aw_copies")
@@ -249,8 +271,9 @@ export async function startCopy(
         user_id: userId,
         kind: input.kind,
         question_id: input.kind === "daily" ? input.question_id : null,
-        title: input.kind === "paper" ? input.title.trim() : "",
+        title,
         subscription_id: subscriptionId,
+        ...(input.kind === "test" ? { test_id: input.test_id, max_marks: maxMarks } : {}),
       })
       .select(COPY_COLS)
       .single();
@@ -260,7 +283,8 @@ export async function startCopy(
   const path = `answers/${userId}/${copy.code}.pdf`;
   const up = await store().createSignedUploadUrl(path, { upsert: true });
   if (up.error || !up.data) fail(up.error);
-  // Starting again restarts the clock that the midnight grace runs from.
+  // Starting again restarts the clock that the midnight (or deadline) grace
+  // runs from.
   await db
     .from("aw_copies")
     .update({ answer_path: path, created_at: new Date().toISOString() })
@@ -342,6 +366,13 @@ export async function submitCopy(userId: string, copyId: string): Promise<Copy> 
     const q = await todaysQuestionFor(mine.active, copy.question_id ?? "", copy.created_at);
     // Just after midnight it still counts for its own day, which was checked when it started.
     if (q.day === istDay()) await assertDailyLeft(userId, mine);
+  } else if (copy.kind === "test") {
+    const { data: t } = await db.from("aw_copies").select("test_id").eq("id", copy.id).single();
+    await testForStudent(
+      mine.active,
+      (t as { test_id: string | null } | null)?.test_id ?? "",
+      copy.created_at,
+    );
   } else {
     await spendPaperCredit(userId, copy, mine.active);
   }

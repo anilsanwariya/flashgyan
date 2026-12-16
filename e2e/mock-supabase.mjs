@@ -116,6 +116,46 @@ const tables = {
       on_sale: false,
       position: 1,
     },
+    // The hidden plan behind a test series: sold in the Test series section,
+    // never listed as a plan.
+    {
+      id: "66666666-6666-4666-8666-000000000003",
+      name: "RAS Mains Test Series 2027",
+      description: "Full-length papers on set dates.",
+      price_paise: 199900,
+      validity_days: 180,
+      daily_answers: 0,
+      paper_credits: 0,
+      call_credits: 0,
+      ai_precheck: false,
+      ai_audit: true,
+      on_sale: true,
+      position: 1000,
+    },
+  ],
+  aw_series: [
+    {
+      id: "77777777-7777-4777-8777-000000000001",
+      name: "RAS Mains Test Series 2027",
+      description: "Full-length papers on set dates.",
+      plan_id: "66666666-6666-4666-8666-000000000003",
+      position: 0,
+    },
+  ],
+  aw_tests: [
+    {
+      id: "77777777-7777-4777-8777-000000000101",
+      series_id: "77777777-7777-4777-8777-000000000001",
+      title: "Test 1 · Paper I",
+      instructions: "3 hours.",
+      paper_path: "tests/00000000-0000-4000-8000-000000000001.pdf",
+      model_answer_path: null,
+      discussion_url: null,
+      max_marks: 200,
+      opens_at: "2030-01-10T04:30:00.000Z",
+      due_at: "2030-01-12T18:30:00.000Z",
+      position: 0,
+    },
   ],
   // The current affairs reader's days: one posted (public), one only
   // scheduled (not public yet).

@@ -479,9 +479,11 @@ export async function attachChecked(userId: string, copyId: string, path: string
   return { code: copy.code, pages };
 }
 
-// The maximum marks for a copy: the question's for a daily answer, otherwise
-// what the checker enters (a full paper's total).
+// The maximum marks for a copy: the question's for a daily answer, the
+// test's for a test series answer sheet (kept on the copy when it started),
+// otherwise what the checker enters (a full paper's total).
 async function maxMarksFor(copy: StaffCopy, entered: number | null): Promise<number> {
+  if (copy.kind === "test" && copy.max_marks) return Number(copy.max_marks);
   if (copy.kind === "daily" && copy.question_id) {
     const marks = await questionMarks([copy.question_id]);
     const m = marks.get(copy.question_id);

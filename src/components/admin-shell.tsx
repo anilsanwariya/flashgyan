@@ -3,6 +3,7 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  Timer,
   BarChart3,
   BadgeIndianRupee,
   FileStack,
@@ -77,6 +78,7 @@ export type AdminSectionId =
   | "aw.questions"
   | "aw.copies"
   | "aw.plans"
+  | "aw.series"
   | "aw.sales"
   | "aw.staff"
   | "aw.calls"
@@ -307,6 +309,13 @@ export const ADMIN_GROUPS: { label: string; sections: SectionDef[] }[] = [
         icon: BadgeIndianRupee,
         description:
           "The plans students buy: daily answers, full paper checks and mentorship calls. Prices include GST.",
+      },
+      {
+        id: "aw.series",
+        label: "Test series",
+        icon: Timer,
+        description:
+          "Test series sold on their own: tests with their paper, dates and deadline, model answers and discussion, and how many sent and got checked.",
       },
       {
         id: "aw.sales",

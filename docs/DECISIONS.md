@@ -714,3 +714,29 @@ stays on every page.
 
 **Consequence:** no migration. A draft lives only on the device it was made on; saving is
 what shares the checking.
+
+## ADR-038: Test series are sold on their own through a hidden plan, with a window and a deadline (16 December 2026)
+
+**Decision:** FlashGyan's own test series are bought separately from plans. Each series
+(`aw_series`) points at a hidden `aw_plans` row that holds its price, access days, sale
+state and AI audit option (no daily answers, credits or calls), so buying, the Razorpay
+webhook, sales, refunds and "give a plan" are the plans' own code; series plans are kept
+out of the plan lists. A test (`aw_tests`) has a question paper that opens at a set time
+and an answer sheet deadline, both entered on India time; an upload started before the
+deadline can still be sent for 30 minutes after. Answer sheets are copies of kind `test`
+(one per student and test), checked like any copy with the test's total marks and paid
+at the full-paper rate, and they use no plan credit. Once the deadline and its grace have
+passed, a student with a checked sheet sees their rank (ties share a rank) and the share
+of the others they scored above, among approved sheets so far, with how many are still
+being checked; the model answers and discussion link show then too. No names are shown.
+
+**Reason:** a hidden plan reuses a tested payment path instead of a second one, and keeps
+refunds and hand-given access in one place. A window with a deadline suits working
+students while results still come out together, and holding ranks and model answers
+until the deadline keeps them from leaking to those still writing.
+
+**Consequence:** migration `20261231160000_answer_writing_test_series.sql` (after the
+audit migration; safe to re-run) adds `aw_series`, `aw_tests`, `aw_copies.test_id` and the
+`test` copy kind. Until it runs no series show, the admin section asks for it, and plans
+work as before. Changing a series' price or access affects new purchases only, as for
+plans.

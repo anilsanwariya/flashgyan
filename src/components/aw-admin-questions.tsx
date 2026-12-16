@@ -484,7 +484,9 @@ export function CopiesSection() {
                   <td className="p-2">
                     {c.kind === "paper"
                       ? `Full sheet: ${c.title}`
-                      : (c.question_title ?? "Daily question")}
+                      : c.kind === "test"
+                        ? `Test: ${c.title}`
+                        : (c.question_title ?? "Daily question")}
                   </td>
                   <td className="p-2">{c.pages}</td>
                   <td className="p-2 whitespace-nowrap">

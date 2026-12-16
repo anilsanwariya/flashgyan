@@ -20,6 +20,7 @@ import type { Plan, PlanInput, SubscriptionStatus } from "@/lib/aw-plans.server"
 import { CopiesSection, QuestionsSection } from "@/components/aw-admin-questions";
 import { StaffSection } from "@/components/aw-admin-staff";
 import { CallsSection } from "@/components/aw-admin-calls";
+import { SeriesSection } from "@/components/aw-admin-series";
 
 const rupees = (paise: number) =>
   `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -32,7 +33,7 @@ const dateText = (iso: string | null) =>
 export function AnswerWritingAdmin({
   section,
 }: {
-  section: "questions" | "copies" | "plans" | "sales" | "staff" | "calls";
+  section: "questions" | "copies" | "plans" | "series" | "sales" | "staff" | "calls";
 }) {
   const plans = useQuery({ queryKey: ["aw-admin-plans"], queryFn: () => adminGetPlans() });
   return (
@@ -61,6 +62,8 @@ export function AnswerWritingAdmin({
         <CopiesSection />
       ) : section === "calls" ? (
         <CallsSection />
+      ) : section === "series" ? (
+        <SeriesSection />
       ) : section === "staff" ? (
         <StaffSection />
       ) : section === "plans" ? (

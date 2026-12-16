@@ -1,7 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CalendarDays,
@@ -12,21 +10,13 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
-import {
-  confirmPlanPayment,
-  getMyAnswerWriting,
-  getPlansOnSale,
-  startPlanPurchase,
-} from "@/lib/aw-plans.functions";
+import { getMyAnswerWriting, getPlansOnSale } from "@/lib/aw-plans.functions";
 import type { Plan } from "@/lib/aw-plans.server";
 import { AnswerDesk } from "@/components/aw-student-desk";
 import { MyCalls } from "@/components/aw-student-calls";
-import {
-  accountHref,
-  signInWithTelegram,
-  telegramWebApp,
-  useStudentUser,
-} from "@/hooks/use-student";
+import { useStudentUser } from "@/hooks/use-student";
+import { useCheckout } from "@/components/aw-checkout";
+import { TestSeriesSection } from "@/components/aw-student-series";
 
 export const Route = createFileRoute("/answer-writing")({
   head: () => ({
@@ -167,6 +157,8 @@ function AnswerWritingPage() {
             </div>
           )}
         </section>
+
+        <TestSeriesSection signedIn={Boolean(user)} />
       </main>
     </div>
   );
@@ -174,13 +166,16 @@ function AnswerWritingPage() {
 
 function MyPlan() {
   const mine = useQuery({ queryKey: ["aw-mine"], queryFn: () => getMyAnswerWriting() });
-  if (!mine.data?.ready || mine.data.active.length === 0) return null;
+  if (!mine.data?.ready) return null;
   const m = mine.data;
+  // Test series show in their own section.
+  const plans = m.active.filter((s) => !m.series_plan_ids.includes(s.plan_id));
+  if (!plans.length) return null;
   return (
     <section className="rounded-3xl border border-teal-200 dark:border-teal-800 bg-white/80 dark:bg-black/30 p-5">
       <h2 className="text-lg font-extrabold">Your plan</h2>
       <ul className="mt-2 space-y-1 text-sm">
-        {m.active.map((s) => (
+        {plans.map((s) => (
           <li key={s.id}>
             <b>{s.plan.name}</b>, valid till {dateText(s.ends_at)}
           </li>
@@ -208,38 +203,6 @@ function MyPlan() {
   );
 }
 
-type RazorpayResponse = {
-  razorpay_order_id: string;
-  razorpay_payment_id: string;
-  razorpay_signature: string;
-};
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => {
-      open: () => void;
-      on: (event: string, cb: (r: { error?: { description?: string } }) => void) => void;
-    };
-  }
-}
-
-let checkoutScript: Promise<void> | null = null;
-function loadCheckout(): Promise<void> {
-  if (window.Razorpay) return Promise.resolve();
-  checkoutScript ??= new Promise<void>((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = "https://checkout.razorpay.com/v1/checkout.js";
-    s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => {
-      checkoutScript = null;
-      reject(new Error("Couldn't load the payment window. Check your connection."));
-    };
-    document.head.appendChild(s);
-  });
-  return checkoutScript;
-}
-
 function PlanCard({
   plan,
   payments,
@@ -249,62 +212,8 @@ function PlanCard({
   payments: boolean;
   signedIn: boolean;
 }) {
-  const qc = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const inTelegram = Boolean(telegramWebApp());
-
-  async function buy() {
-    setBusy(true);
-    try {
-      if (!signedIn) {
-        // Telegram users get an account straight away; elsewhere, sign in first.
-        if (!inTelegram || !(await signInWithTelegram(true))) {
-          window.location.assign(accountHref("/answer-writing"));
-          return;
-        }
-      }
-      const [order] = await Promise.all([
-        startPlanPurchase({ data: { plan_id: plan.id } }),
-        loadCheckout(),
-      ]);
-      if (!window.Razorpay) throw new Error("Couldn't load the payment window.");
-      const rzp = new window.Razorpay({
-        key: order.key_id,
-        order_id: order.order_id,
-        amount: order.amount,
-        currency: order.currency,
-        name: "FlashGyan",
-        description: order.plan_name,
-        prefill: { email: order.email ?? undefined, name: order.name ?? undefined },
-        theme: { color: "#0f766e" },
-        handler: async (r: RazorpayResponse) => {
-          try {
-            await confirmPlanPayment({
-              data: {
-                order_id: r.razorpay_order_id,
-                payment_id: r.razorpay_payment_id,
-                signature: r.razorpay_signature,
-              },
-            });
-            toast.success(`${order.plan_name} is active. Welcome aboard!`);
-          } catch (e) {
-            toast.error(errText(e));
-          } finally {
-            await qc.invalidateQueries({ queryKey: ["aw-mine"] });
-          }
-        },
-        modal: { ondismiss: () => setBusy(false) },
-      });
-      rzp.on("payment.failed", (r) =>
-        toast.error(r.error?.description ?? "The payment didn't go through. You weren't charged."),
-      );
-      rzp.open();
-    } catch (e) {
-      toast.error(errText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { buy, busy: busyId } = useCheckout(signedIn);
+  const busy = busyId === plan.id;
 
   return (
     <article className="flex flex-col rounded-3xl border border-border/50 bg-white/80 dark:bg-black/30 p-5 shadow-sm">
@@ -328,7 +237,7 @@ function PlanCard({
       <button
         type="button"
         disabled={busy || !payments}
-        onClick={() => void buy()}
+        onClick={() => void buy(plan.id)}
         className="mt-5 h-12 rounded-2xl bg-teal-700 text-white font-bold disabled:opacity-60 active:scale-[0.98] transition-all"
       >
         {!payments

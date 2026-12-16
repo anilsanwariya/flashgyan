@@ -45,6 +45,7 @@ export const startCopy = createServerFn({ method: "POST" })
       .discriminatedUnion("kind", [
         z.object({ kind: z.literal("daily"), question_id: z.string().uuid() }),
         z.object({ kind: z.literal("paper"), title: z.string().trim().min(2).max(160) }),
+        z.object({ kind: z.literal("test"), test_id: z.string().uuid() }),
       ])
       .parse(d),
   )

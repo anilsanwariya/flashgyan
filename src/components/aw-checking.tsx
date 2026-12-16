@@ -181,7 +181,7 @@ function CopyHead({ c }: { c: CopyCard }) {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="font-mono text-sm font-bold">{c.code}</span>
       <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold">
-        {c.kind === "daily" ? "Daily answer" : "Full paper"}
+        {c.kind === "daily" ? "Daily answer" : c.kind === "test" ? "Test series" : "Full paper"}
       </span>
       {c.late && (
         <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-950 dark:text-red-200">
@@ -189,7 +189,7 @@ function CopyHead({ c }: { c: CopyCard }) {
         </span>
       )}
       <span className="order-last basis-full line-clamp-2 text-sm sm:order-none sm:basis-auto sm:min-w-0 sm:flex-1">
-        {c.kind === "paper" ? c.title : (c.question_title ?? "Daily answer")}
+        {c.kind !== "daily" ? c.title : (c.question_title ?? "Daily answer")}
       </span>
       <span className="text-xs text-muted-foreground">
         {c.student} · {c.pages} page{c.pages === 1 ? "" : "s"} · sent {when(c.submitted_at)}
@@ -412,7 +412,7 @@ function BulkUpload({ copies }: { copies: CopyCard[] }) {
 
 function CheckCard({ c, mentor }: { c: CopyCard; mentor: boolean }) {
   const qc = useQueryClient();
-  const fixedMax = c.kind === "daily" ? c.question_marks : null;
+  const fixedMax = c.kind === "daily" ? c.question_marks : c.kind === "test" ? c.max_marks : null;
   const [marks, setMarks] = useState(c.marks === null ? "" : String(c.marks));
   const [max, setMax] = useState(c.max_marks === null ? "" : String(c.max_marks));
   const [feedback, setFeedback] = useState(c.feedback);

@@ -17,7 +17,10 @@ const dayText = (iso: string) =>
     month: "long",
   });
 
-type Target = { kind: "daily"; question_id: string } | { kind: "paper"; title: string };
+type Target =
+  | { kind: "daily"; question_id: string }
+  | { kind: "paper"; title: string }
+  | { kind: "test"; test_id: string };
 
 export function AnswerDesk() {
   const desk = useQuery({ queryKey: ["aw-desk"], queryFn: () => getStudentDesk() });
@@ -148,7 +151,9 @@ export function AnswerDesk() {
   );
 }
 
-function Uploader({ target, onDone }: { target: Target; onDone: () => void }) {
+// Joins the photos or PDF into the copy and sends it; also used for test
+// series answer sheets.
+export function Uploader({ target, onDone }: { target: Target; onDone: () => void }) {
   const qc = useQueryClient();
   const [files, setFiles] = useState<File[]>([]);
   const [step, setStep] = useState("");
@@ -184,6 +189,7 @@ function Uploader({ target, onDone }: { target: Target; onDone: () => void }) {
       toast.success(`Sent as ${started.code}. You'll be told when it's checked.`);
       await qc.invalidateQueries({ queryKey: ["aw-desk"] });
       await qc.invalidateQueries({ queryKey: ["aw-mine"] });
+      await qc.invalidateQueries({ queryKey: ["aw-series-mine"] });
       onDone();
     } catch (e) {
       toast.error(errText(e));
@@ -285,7 +291,7 @@ function MyCopies({ copies }: { copies: Awaited<ReturnType<typeof getStudentDesk
           <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 text-sm">
             <span className="font-mono text-xs font-bold">{c.code}</span>
             <span className="min-w-0 flex-1 truncate">
-              {c.kind === "paper" ? c.title : (c.question_title ?? "Daily answer")}
+              {c.kind !== "daily" ? c.title : (c.question_title ?? "Daily answer")}
             </span>
             <span className="text-xs text-muted-foreground">
               {c.status === "checked" && c.marks !== null
