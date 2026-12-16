@@ -649,3 +649,23 @@ credit safe whenever the call doesn't happen through no fault of theirs.
 migration; safe to re-run) adds `aw_calls`, `aw_credits.call_id`, `aw_staff.rate_call_paise`
 and call earnings. Until it runs, students see "booking calls opens soon", and the
 mentors' Calls tab and the admin's Calls section ask for it.
+
+## ADR-035: The AI pre-check is SAATHI's answer check, run by the evaluator on demand (15 December 2026)
+
+**Decision:** On a daily answer whose plan includes the AI pre-check, the evaluator presses
+**AI pre-check**. The server sends the copy's PDF to SAATHI's existing `checkAnswer` (the
+same reading of handwriting and RPSC-style marking as `/check`), streams progress with
+pings like `/api/saathi/check`, and keeps the result on the copy (`aw_copies.ai_precheck`).
+The evaluator sees suggested marks, criterion scores, strengths, missing points,
+improvements and what SAATHI read; the mentor sees the AI's marks and verdict beside the
+evaluator's when approving. Students never see it; their marks are the evaluator's.
+Full answer sheets are not pre-checked yet (many questions in one sheet), and a question
+needs typed text.
+
+**Reason:** one marking engine for the whole site keeps AI marks consistent with what
+students get from `/check`; running it on demand spends AI only on copies someone is
+checking, and streaming keeps the request alive through a minute-long read.
+
+**Consequence:** migration `20261231140000_answer_writing_precheck.sql` (after the calls
+migration; safe to re-run) adds `ai_precheck` and `ai_precheck_at`. Before it runs the
+pre-check works but isn't kept.

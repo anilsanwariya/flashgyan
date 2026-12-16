@@ -29,6 +29,7 @@ import {
 } from "@/lib/aw-staff.functions";
 import type { CopyCard, StaffDesk } from "@/lib/aw-staff.server";
 import { MentorCallsTab } from "@/components/aw-mentor-calls";
+import { PrecheckPanel, PrecheckResult } from "@/components/aw-precheck-panel";
 import { LOCK_HOURS, MAX_HELD, matchCheckedFiles } from "@/lib/aw-copies";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
@@ -420,6 +421,7 @@ function CheckCard({ c, mentor }: { c: CopyCard; mentor: boolean }) {
           <span className="font-semibold">Sent back by the mentor:</span> {c.review_note}
         </p>
       )}
+      <PrecheckPanel copyId={c.id} initial={c.ai_precheck} canRun={c.precheck_on} />
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -585,6 +587,7 @@ function ApprovalCard({ c }: { c: CopyCard }) {
           <span className="text-muted-foreground"> · sent back {c.sent_back}× before</span>
         )}
       </p>
+      {c.ai_precheck && <PrecheckResult p={c.ai_precheck} compact />}
       {c.feedback && (
         <p className="whitespace-pre-wrap rounded-xl bg-muted/60 p-2 text-sm">{c.feedback}</p>
       )}

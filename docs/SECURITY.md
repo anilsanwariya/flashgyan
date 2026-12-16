@@ -106,6 +106,14 @@ function must check the role** (checked for every function on 14 December 2026).
 - Students see marks, feedback and the checked copy only once the copy is approved.
 - Earnings are one row per copy (unique), written by the server at approval.
 
+### AI pre-check
+
+- `/api/aw/precheck` needs a signed-in session (Bearer token, checked with Supabase) and an
+  active staff row; an evaluator can pre-check only copies they hold, a mentor any sent
+  copy. It runs only for daily answers on plans that include it.
+- The copy's PDF goes to the AI provider SAATHI already uses; the result is kept on the
+  copy for staff and never shown to the student.
+
 ### Mentorship calls
 
 - Calls are in `aw_calls` (service role only). A student reads and cancels only their own
