@@ -63,6 +63,7 @@ export const adminSaveSeries = createServerFn({ method: "POST" })
         price_paise: z.number().int().min(100).max(10_000_000),
         validity_days: z.number().int().min(1).max(730),
         on_sale: z.boolean(),
+        ai_precheck: z.boolean(),
         ai_audit: z.boolean(),
         position: z.number().int().min(0).max(1000),
       })

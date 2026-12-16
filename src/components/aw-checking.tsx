@@ -442,7 +442,12 @@ function CheckCard({ c, mentor }: { c: CopyCard; mentor: boolean }) {
           <span className="font-semibold">Sent back by the mentor:</span> {c.review_note}
         </p>
       )}
-      <PrecheckPanel copyId={c.id} initial={c.ai_precheck} canRun={c.precheck_on} />
+      <PrecheckPanel
+        copyId={c.id}
+        initial={c.ai_precheck}
+        canRun={c.precheck_on}
+        sheet={c.kind !== "daily"}
+      />
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

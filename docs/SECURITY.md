@@ -116,9 +116,11 @@ function must check the role** (checked for every function on 14 December 2026).
 
 - `/api/aw/precheck` needs a signed-in session (Bearer token, checked with Supabase) and an
   active staff row; an evaluator can pre-check only copies they hold, a mentor any sent
-  copy. It runs only for daily answers on plans that include it.
-- The copy's PDF goes to the AI provider SAATHI already uses; the result is kept on the
-  copy for staff and never shown to the student.
+  copy. It runs only on copies whose plan (or test series) includes it, with the PDFs
+  together at most 20MB.
+- The copy's PDF (and, for a test sheet, the test's question paper) goes to the AI
+  provider SAATHI already uses; the result is kept on the copy for staff and never shown
+  to the student.
 
 ### AI audit
 

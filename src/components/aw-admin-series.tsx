@@ -36,6 +36,7 @@ type SeriesDraft = {
   price: string;
   validity_days: number;
   on_sale: boolean;
+  ai_precheck: boolean;
   ai_audit: boolean;
   position: number;
 };
@@ -76,6 +77,7 @@ export function SeriesSection() {
               price: "1999",
               validity_days: 180,
               on_sale: false,
+              ai_precheck: true,
               ai_audit: true,
               position: series.data.series.length,
             })
@@ -99,6 +101,7 @@ export function SeriesSection() {
               price: String(s.price_paise / 100),
               validity_days: s.validity_days,
               on_sale: s.on_sale,
+              ai_precheck: s.ai_precheck,
               ai_audit: s.ai_audit,
               position: s.position,
             })
@@ -128,6 +131,7 @@ function SeriesForm({ initial, onDone }: { initial: SeriesDraft; onDone: () => v
           price_paise,
           validity_days: d.validity_days,
           on_sale: d.on_sale,
+          ai_precheck: d.ai_precheck,
           ai_audit: d.ai_audit,
           position: d.position,
         },
@@ -202,6 +206,10 @@ function SeriesForm({ initial, onDone }: { initial: SeriesDraft; onDone: () => v
         </div>
       </div>
       <div className="flex flex-wrap gap-5">
+        <label className="flex items-center gap-2 text-sm">
+          <Switch checked={d.ai_precheck} onCheckedChange={(v) => setD({ ...d, ai_precheck: v })} />{" "}
+          AI pre-check for evaluators
+        </label>
         <label className="flex items-center gap-2 text-sm">
           <Switch checked={d.ai_audit} onCheckedChange={(v) => setD({ ...d, ai_audit: v })} /> AI
           audit of checked copies

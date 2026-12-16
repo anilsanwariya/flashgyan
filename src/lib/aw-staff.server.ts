@@ -77,7 +77,7 @@ export type CopyCard = StaffCopy & {
   evaluator: string | null;
   late: boolean;
   // The AI pre-check, if one was run and kept, and whether one can be run
-  // (a daily answer on a plan that includes it).
+  // (on a plan that includes it).
   ai_precheck: Precheck | null;
   precheck_on: boolean;
   // The AI audit of the checking, and whether the plan includes it.
@@ -145,7 +145,7 @@ async function cards(copies: StaffCopy[]): Promise<CopyCard[]> {
         : null,
       late: c.status !== "checked" && c.status !== "rejected" && isLate(c.submitted_at),
       ai_precheck: prechecks.get(c.id) ?? null,
-      precheck_on: c.kind === "daily" && Boolean(plan?.ai_precheck),
+      precheck_on: Boolean(plan?.ai_precheck),
       ai_audit: audits.get(c.id) ?? null,
       audit_on: Boolean(plan?.ai_audit),
     };

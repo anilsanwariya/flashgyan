@@ -333,6 +333,7 @@ export type AdminSeries = {
   price_paise: number;
   validity_days: number;
   on_sale: boolean;
+  ai_precheck: boolean;
   ai_audit: boolean;
   buyers: number;
   tests: (Test & {
@@ -393,6 +394,7 @@ export async function adminSeries(): Promise<{ ready: boolean; series: AdminSeri
           price_paise: p?.price_paise ?? 0,
           validity_days: p?.validity_days ?? 365,
           on_sale: p?.on_sale ?? false,
+          ai_precheck: p?.ai_precheck ?? false,
           ai_audit: p?.ai_audit ?? true,
           buyers: buyers.get(s.plan_id) ?? 0,
           tests: await Promise.all(
@@ -428,6 +430,7 @@ export type SeriesInput = {
   price_paise: number;
   validity_days: number;
   on_sale: boolean;
+  ai_precheck: boolean;
   ai_audit: boolean;
   position: number;
 };
@@ -443,7 +446,7 @@ export async function saveSeries(input: SeriesInput): Promise<{ id: string }> {
     daily_answers: 0,
     paper_credits: 0,
     call_credits: 0,
-    ai_precheck: false,
+    ai_precheck: input.ai_precheck,
     ai_audit: input.ai_audit,
     on_sale: input.on_sale,
     position: 1000 + input.position,

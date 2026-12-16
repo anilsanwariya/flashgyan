@@ -12,16 +12,15 @@ const ok = {
   bytes: 1000,
 };
 
-Deno.test("only daily answers on plans with the pre-check, with a typed question", () => {
+Deno.test("plans with the pre-check; a daily answer needs a typed question", () => {
   equal(precheckProblem(ok), null);
   equal(
     precheckProblem({ ...ok, planHasPrecheck: false }),
     "This student's plan doesn't include the AI pre-check.",
   );
-  equal(
-    precheckProblem({ ...ok, kind: "paper" })?.startsWith("The AI pre-check is for daily"),
-    true,
-  );
+  // Full answer sheets are read with their own questions.
+  equal(precheckProblem({ ...ok, kind: "paper", questionText: "" }), null);
+  equal(precheckProblem({ ...ok, kind: "test", questionText: "" }), null);
   equal(
     precheckProblem({ ...ok, questionText: "  " })?.startsWith("The question has no typed text"),
     true,
