@@ -129,6 +129,20 @@ function must check the role** (checked for every function on 14 December 2026).
   and never shown to the student or the evaluator. It is advice: approving or sending
   back stays the mentor's decision.
 
+### Test series
+
+- `aw_series` and `aw_tests` are service role only. A test's question paper is handed out
+  as a signed link only to students with an active purchase of its series, and only from
+  its opening time; model answers and the discussion link only after the deadline and
+  its grace. Admins see them all.
+- Sending an answer sheet checks the series purchase and the test's window on the server,
+  both when it starts and when it is sent; one sheet per student and test (unique index).
+- Ranks are worked out on the server from the marks of approved sheets; a student sees
+  only their own marks, rank and how many they're ahead of, never anyone else's name or
+  marks.
+- Paper and model answer uploads go to `tests/<uuid>.pdf` signed upload links handed out
+  to admins only, and saving a test accepts only paths of that shape.
+
 ### Mentorship calls
 
 - Calls are in `aw_calls` (service role only). A student reads and cancels only their own

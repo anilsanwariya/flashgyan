@@ -220,7 +220,12 @@ function ScoreChart({ points, average }: { points: ScorePoint[]; average: number
           >
             <div className="font-mono font-bold">{h.code}</div>
             <div className="text-muted-foreground">
-              {h.kind === "daily" ? "Daily answer" : "Full paper"} · {dateText(h.at)}
+              {h.kind === "daily"
+                ? "Daily answer"
+                : h.kind === "test"
+                  ? "Test series"
+                  : "Full paper"}{" "}
+              · {dateText(h.at)}
             </div>
             <div className="mt-0.5 text-sm font-semibold tabular-nums">{h.pct}%</div>
           </div>

@@ -60,6 +60,9 @@ export type MyAnswerWriting = {
   daily_answers: number;
   paper_credits: number;
   call_credits: number;
+  // Plans that are test series (sold on their own): their purchases show
+  // under Test series, not as plans.
+  series_plan_ids: string[];
 };
 
 const PLAN_COLS =
@@ -92,6 +95,14 @@ export function paymentsReady() {
   return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
 }
 
+// The hidden plans behind test series (aw_series.plan_id); none before the
+// test series migration runs.
+export async function seriesPlanIds(): Promise<Set<string>> {
+  const { data, error } = await db.from("aw_series").select("plan_id");
+  if (error) return new Set();
+  return new Set(((data ?? []) as { plan_id: string }[]).map((r) => r.plan_id));
+}
+
 // ---------- Public ----------
 
 export async function plansOnSale(): Promise<{ ready: boolean; plans: Plan[]; payments: boolean }> {
@@ -106,13 +117,25 @@ export async function plansOnSale(): Promise<{ ready: boolean; plans: Plan[]; pa
       return { ready: false, plans: [], payments: paymentsReady() };
     throw new Error(error.message);
   }
-  return { ready: true, plans: (data ?? []) as Plan[], payments: paymentsReady() };
+  const series = await seriesPlanIds();
+  return {
+    ready: true,
+    plans: ((data ?? []) as Plan[]).filter((p) => !series.has(p.id)),
+    payments: paymentsReady(),
+  };
 }
 
 // ---------- Students ----------
 
 export async function myAnswerWriting(userId: string): Promise<MyAnswerWriting> {
-  const empty = { active: [], history: [], daily_answers: 0, paper_credits: 0, call_credits: 0 };
+  const empty = {
+    active: [],
+    history: [],
+    daily_answers: 0,
+    paper_credits: 0,
+    call_credits: 0,
+    series_plan_ids: [],
+  };
   const { data, error } = await db
     .from("aw_subscriptions")
     .select(SUB_COLS)
@@ -126,10 +149,13 @@ export async function myAnswerWriting(userId: string): Promise<MyAnswerWriting> 
   }
   const history = ((data ?? []) as Subscription[]).map(withLiveStatus);
   const active = history.filter((s) => s.status === "active");
-  const balances = await creditBalances(
-    userId,
-    active.map((s) => s.id),
-  );
+  const [balances, series] = await Promise.all([
+    creditBalances(
+      userId,
+      active.map((s) => s.id),
+    ),
+    seriesPlanIds(),
+  ]);
   return {
     ready: true,
     active,
@@ -137,6 +163,7 @@ export async function myAnswerWriting(userId: string): Promise<MyAnswerWriting> 
     daily_answers: active.reduce((n, s) => n + (s.plan.daily_answers ?? 0), 0),
     paper_credits: balances.paper,
     call_credits: balances.call,
+    series_plan_ids: [...series],
   };
 }
 
@@ -327,6 +354,7 @@ export async function handleRazorpayWebhook(request: Request): Promise<Response>
 
 // ---------- Admin (callers check the admin role first) ----------
 
+// Plans only: test series have their own section.
 export async function adminPlans(): Promise<{ ready: boolean; plans: Plan[]; payments: boolean }> {
   const { data, error } = await db
     .from("aw_plans")
@@ -338,7 +366,12 @@ export async function adminPlans(): Promise<{ ready: boolean; plans: Plan[]; pay
       return { ready: false, plans: [], payments: paymentsReady() };
     throw new Error(error.message);
   }
-  return { ready: true, plans: (data ?? []) as Plan[], payments: paymentsReady() };
+  const series = await seriesPlanIds();
+  return {
+    ready: true,
+    plans: ((data ?? []) as Plan[]).filter((p) => !series.has(p.id)),
+    payments: paymentsReady(),
+  };
 }
 
 export async function savePlan(input: PlanInput): Promise<Plan> {

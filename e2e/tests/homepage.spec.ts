@@ -20,10 +20,21 @@ test("answer writing lists only plans on sale, with GST-inclusive prices", async
   await expect(page.getByRole("heading", { name: "RAS Mains Answer Writing" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Daily Answer Writing" })).toBeVisible();
   await expect(page.getByText("₹499").first()).toBeVisible();
-  await expect(page.getByText("Prices include GST.")).toBeVisible();
+  const plans = page.locator("section", {
+    has: page.getByRole("heading", { name: "Plans", exact: true }),
+  });
+  await expect(plans.getByText("Prices include GST.")).toBeVisible();
   await expect(page.getByText("Hidden Draft Plan")).toHaveCount(0);
+  // A test series is sold in its own section, never as a plan.
+  await expect(plans.getByText("RAS Mains Test Series 2027")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Test series", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "RAS Mains Test Series 2027" })).toBeVisible();
+  await expect(page.getByText("₹1,999").first()).toBeVisible();
+  await expect(page.getByText("Test 1 · Paper I")).toBeVisible();
   // No Razorpay keys in the tests: buying waits until payments are set up.
-  await expect(page.getByRole("button", { name: "Payments open soon" })).toBeDisabled();
+  const waiting = page.getByRole("button", { name: "Payments open soon" });
+  await expect(waiting).toHaveCount(2);
+  for (const b of await waiting.all()) await expect(b).toBeDisabled();
 });
 
 test("homepage shows the right install prompt for the device", async ({ page }, testInfo) => {

@@ -2,7 +2,7 @@
 import { istDay } from "./aw-copies.ts";
 
 export type ProgressCopy = {
-  kind: "daily" | "paper";
+  kind: "daily" | "paper" | "test";
   status: string;
   marks: number | null;
   max_marks: number | null;
@@ -11,7 +11,12 @@ export type ProgressCopy = {
   code: string;
 };
 
-export type ScorePoint = { code: string; kind: "daily" | "paper"; pct: number; at: string };
+export type ScorePoint = {
+  code: string;
+  kind: "daily" | "paper" | "test";
+  pct: number;
+  at: string;
+};
 
 export type Progress = {
   checked: number;
