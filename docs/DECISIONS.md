@@ -659,8 +659,7 @@ pings like `/api/saathi/check`, and keeps the result on the copy (`aw_copies.ai_
 The evaluator sees suggested marks, criterion scores, strengths, missing points,
 improvements and what SAATHI read; the mentor sees the AI's marks and verdict beside the
 evaluator's when approving. Students never see it; their marks are the evaluator's.
-Full answer sheets are not pre-checked yet (many questions in one sheet), and a question
-needs typed text.
+A question needs typed text. (Full answer sheets are pre-checked too since ADR-039.)
 
 **Reason:** one marking engine for the whole site keeps AI marks consistent with what
 students get from `/check`; running it on demand spends AI only on copies someone is
@@ -740,3 +739,26 @@ audit migration; safe to re-run) adds `aw_series`, `aw_tests`, `aw_copies.test_i
 `test` copy kind. Until it runs no series show, the admin section asks for it, and plans
 work as before. Changing a series' price or access affects new purchases only, as for
 plans.
+
+## ADR-039: Full answer sheets are pre-checked question by question in one read (16 December 2026)
+
+**Decision:** The evaluator's **AI pre-check** also works on full answer sheets and test
+series sheets whose plan or series includes it. The server sends the sheet, and for a test
+the test's question paper first, to SAATHI's model in one call with a fixed system prompt
+(`aw-sheet-check.ts`): for each question, its number and wording (from the paper, or read
+off the sheet), the marks it carries when shown, suggested marks in whole or half marks
+on RPSC's scale, a one-line comment and up to three missing points, with unanswered
+questions at 0; then strengths, what to improve and a summary. The server, not the AI,
+adds up the total and keeps each question's marks within what it carries; a test's total
+is its set marks, a full paper's the sum when every question shows its marks. The result
+streams with pings and is kept in `aw_copies.ai_precheck` with `kind: "sheet"` (daily
+results keep their shape). Admin can now switch the AI pre-check on for a test series.
+
+**Reason:** daily answers are marked by `checkAnswer`, which handles one question; a full
+paper has 20 or more, and one read of the whole sheet is cheaper and faster than a call per
+question. Working out totals on the server keeps the suggestion consistent with the marks
+it lists, and the question paper lets the AI mark against what was actually asked.
+
+**Consequence:** no migration; the existing `ai_precheck` column holds both shapes. Series
+made before this have the pre-check off until an admin switches it on, and as with plans,
+the switch applies to new purchases.

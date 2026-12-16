@@ -4,17 +4,17 @@
 // The PDF is sent as base64 (a third bigger); the AI provider takes up to 32 MB.
 export const PRECHECK_MAX_BYTES = 20 * 1024 * 1024;
 
-// Why a copy can't have an AI pre-check, or null when it can.
+// Why a copy can't have an AI pre-check, or null when it can. A daily answer
+// needs its question typed; a full answer sheet is read with its questions
+// (and a test's question paper). `bytes` is every PDF sent, together.
 export function precheckProblem(opts: {
-  kind: "daily" | "paper";
+  kind: "daily" | "paper" | "test";
   planHasPrecheck: boolean;
   questionText: string;
   bytes: number | null;
 }): string | null {
   if (!opts.planHasPrecheck) return "This student's plan doesn't include the AI pre-check.";
-  if (opts.kind !== "daily")
-    return "The AI pre-check is for daily answers; full answer sheets are checked by hand.";
-  if (opts.questionText.trim().length < 10)
+  if (opts.kind === "daily" && opts.questionText.trim().length < 10)
     return "The question has no typed text. Add it in Admin → Questions to use the AI pre-check.";
   if (opts.bytes !== null && opts.bytes > PRECHECK_MAX_BYTES)
     return "This copy is too large for the AI pre-check.";
