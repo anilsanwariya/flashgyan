@@ -10,6 +10,7 @@
 // second approval.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Precheck } from "@/lib/aw-precheck.server";
+import type { Audit } from "@/lib/aw-audit";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { studentNames, findStudent } from "@/lib/aw-plans.server";
 import {
@@ -79,6 +80,9 @@ export type CopyCard = StaffCopy & {
   // (a daily answer on a plan that includes it).
   ai_precheck: Precheck | null;
   precheck_on: boolean;
+  // The AI audit of the checking, and whether the plan includes it.
+  ai_audit: Audit | null;
+  audit_on: boolean;
 };
 
 export async function staffRow(userId: string): Promise<Staff | null> {
@@ -119,54 +123,71 @@ async function cards(copies: StaffCopy[]): Promise<CopyCard[]> {
       ...(copies.map((c) => c.evaluator_id).filter(Boolean) as string[]),
     ]),
   ];
-  const [names, titles, marks, staffNames, prechecks, precheckSubs] = await Promise.all([
+  const ids = copies.map((c) => c.id);
+  const [names, titles, marks, staffNames, prechecks, audits, plans] = await Promise.all([
     studentNames(people),
     questionTitles(qIds),
     questionMarks(qIds),
     staffNameMap(),
-    storedPrechecks(copies.map((c) => c.id)),
-    plansWithPrecheck(copies.map((c) => c.subscription_id).filter(Boolean) as string[]),
+    storedAi<Precheck>(ids, "ai_precheck"),
+    storedAi<Audit>(ids, "ai_audit"),
+    planAiOptions(copies.map((c) => c.subscription_id).filter(Boolean) as string[]),
   ]);
-  return copies.map((c) => ({
-    ...c,
-    student: names.get(c.user_id) ?? c.user_id.slice(0, 8),
-    question_title: c.question_id ? (titles.get(c.question_id) ?? null) : null,
-    question_marks: c.question_id ? (marks.get(c.question_id) ?? null) : null,
-    evaluator: c.evaluator_id
-      ? staffNames.get(c.evaluator_id) || names.get(c.evaluator_id) || null
-      : null,
-    late: c.status !== "checked" && c.status !== "rejected" && isLate(c.submitted_at),
-    ai_precheck: prechecks.get(c.id) ?? null,
-    precheck_on: c.kind === "daily" && precheckSubs.has(c.subscription_id ?? ""),
-  }));
+  return copies.map((c) => {
+    const plan = plans.get(c.subscription_id ?? "");
+    return {
+      ...c,
+      student: names.get(c.user_id) ?? c.user_id.slice(0, 8),
+      question_title: c.question_id ? (titles.get(c.question_id) ?? null) : null,
+      question_marks: c.question_id ? (marks.get(c.question_id) ?? null) : null,
+      evaluator: c.evaluator_id
+        ? staffNames.get(c.evaluator_id) || names.get(c.evaluator_id) || null
+        : null,
+      late: c.status !== "checked" && c.status !== "rejected" && isLate(c.submitted_at),
+      ai_precheck: prechecks.get(c.id) ?? null,
+      precheck_on: c.kind === "daily" && Boolean(plan?.ai_precheck),
+      ai_audit: audits.get(c.id) ?? null,
+      audit_on: Boolean(plan?.ai_audit),
+    };
+  });
 }
 
-// Subscriptions whose plan (as bought) includes the AI pre-check.
-async function plansWithPrecheck(subIds: string[]): Promise<Set<string>> {
-  if (!subIds.length) return new Set();
+// The AI options of each subscription's plan (as bought).
+async function planAiOptions(
+  subIds: string[],
+): Promise<Map<string, { ai_precheck?: boolean; ai_audit?: boolean }>> {
+  if (!subIds.length) return new Map();
   const { data } = await db
     .from("aw_subscriptions")
     .select("id, plan")
     .in("id", [...new Set(subIds)]);
-  return new Set(
-    ((data ?? []) as { id: string; plan: { ai_precheck?: boolean } | null }[])
-      .filter((s) => s.plan?.ai_precheck)
-      .map((s) => s.id),
+  return new Map(
+    (
+      (data ?? []) as {
+        id: string;
+        plan: { ai_precheck?: boolean; ai_audit?: boolean } | null;
+      }[]
+    ).map((s) => [s.id, s.plan ?? {}]),
   );
 }
 
-// Kept AI pre-checks for these copies; none before the pre-check migration runs.
-async function storedPrechecks(copyIds: string[]): Promise<Map<string, Precheck>> {
-  const out = new Map<string, Precheck>();
+// A kept AI result (pre-check or audit) for each copy that has one; none before
+// its migration runs, and each column is read on its own so one missing column
+// doesn't hide the other.
+async function storedAi<T>(
+  copyIds: string[],
+  column: "ai_precheck" | "ai_audit",
+): Promise<Map<string, T>> {
+  const out = new Map<string, T>();
   if (!copyIds.length) return out;
   const { data, error } = await db
     .from("aw_copies")
-    .select("id, ai_precheck")
+    .select(`id, ${column}`)
     .in("id", copyIds)
-    .not("ai_precheck", "is", null);
+    .not(column, "is", null);
   if (error) return out;
-  for (const r of (data ?? []) as { id: string; ai_precheck: Precheck }[]) {
-    out.set(r.id, r.ai_precheck);
+  for (const r of (data ?? []) as unknown as Record<string, unknown>[]) {
+    out.set(r.id as string, r[column] as T);
   }
   return out;
 }

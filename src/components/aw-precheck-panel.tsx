@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Loader2, Sparkles } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { streamCopyAi } from "@/lib/aw-ai-client";
 import type { Precheck, PrecheckEvent } from "@/lib/aw-precheck.server";
 import type { CheckCriterion } from "../../supabase/functions/_shared/saathi-check";
 
@@ -31,38 +31,12 @@ async function runPrecheck(
   copyId: string,
   onStage: (s: keyof typeof STAGE_TEXT) => void,
 ): Promise<{ precheck: Precheck; saved: boolean }> {
-  const { data } = await supabase.auth.getSession();
-  const res = await fetch("/api/aw/precheck", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${data.session?.access_token ?? ""}`,
-    },
-    body: JSON.stringify({ copy_id: copyId }),
-  });
-  if (!res.ok || !res.body) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(body?.error ?? "The AI pre-check isn't available right now.");
-  }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    let nl: number;
-    while ((nl = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line) continue;
-      const ev = JSON.parse(line) as PrecheckEvent;
-      if (ev.type === "stage") onStage(ev.stage);
-      else if (ev.type === "done") return { precheck: ev.precheck, saved: ev.saved };
-      else if (ev.type === "error") throw new Error(ev.message);
-    }
-  }
-  throw new Error("The pre-check stopped unexpectedly. Try again.");
+  return streamCopyAi(
+    "/api/aw/precheck",
+    copyId,
+    (ev: PrecheckEvent) => ev.type === "stage" && onStage(ev.stage),
+    (ev): ev is Extract<PrecheckEvent, { type: "done" }> => ev.type === "done",
+  );
 }
 
 export function PrecheckPanel({
