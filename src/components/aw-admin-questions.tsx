@@ -24,6 +24,7 @@ import { COPY_STATUS_TEXT, istDay, type CopyStatus } from "@/lib/aw-copies";
 import type { QuestionView } from "@/lib/aw-copies.server";
 import type { Plan } from "@/lib/aw-plans.server";
 import { SubjectsEditor } from "@/components/aw-admin-subjects";
+import { RemindersAdmin } from "@/components/aw-reminders";
 import { ProgressPanel } from "@/components/aw-progress";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
@@ -265,6 +266,7 @@ export function QuestionsSection({ plans }: { plans: Plan[] }) {
           </section>
         ))
       )}
+      <RemindersAdmin />
       <SubjectsEditor />
     </div>
   );

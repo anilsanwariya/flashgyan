@@ -211,6 +211,12 @@ export async function tick(origin?: string): Promise<TickResult> {
     } catch (e) {
       console.error("weekly report:", e);
     }
+    // Answer writing reminders on Telegram (each is sent once).
+    try {
+      await (await import("@/lib/aw-reminders.server")).remindersStep();
+    } catch (e) {
+      console.error("answer writing reminders:", e);
+    }
     const settings = await settingsNow();
     if (settings.auto_collect && collectionDue(settings.collect_time)) {
       const today = istDate();

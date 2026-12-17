@@ -918,3 +918,24 @@ loaded, so no new table or job is needed.
 
 **Consequence:** no migration. Copies sent before papers and subjects existed, or
 before the migration ran, don't appear by subject.
+
+## ADR-047: Answer writing reminders run from the background tick and are claimed before sending (17 December 2026)
+
+**Decision:** the website sends four reminders through the bot to students with a plan
+and a linked Telegram: a morning note (default 07:00 India time, sent up to 4 hours
+late) with the day's answers left and our questions, an evening nudge (default 19:30, up
+to 3 hours late, never past midnight) if no daily answer was sent, a reminder within 6
+hours of a test's deadline if the sheet isn't sent, and one within 3 days of a plan's end
+if checks or calls are unused. They run on the existing tick's full minutes (every five),
+not a new schedule. Each is inserted in `aw_reminders` (unique per student, kind and day,
+test or plan) before it's sent, so overlapping ticks can't send it twice; a failed send
+gives the claim back unless the student blocked the bot. A step sends at most 120 within
+25 seconds; the rest go on the next tick. Students turn them off on the page or with
+`/reminders off`; the admin sets the times or stops them all.
+
+**Reason:** the tick already runs every minute with its own secret, so no new cron SQL
+for the admin to run; claiming first is the simplest way to make sending exactly once.
+
+**Consequence:** migration 20261231220000 adds `aw_reminders` and `aw_reminder_prefs`;
+before it runs, nothing is sent. The bot needs redeploying for `/reminders`; the rest
+works without it. Reminders depend on the current affairs tick schedule being set up.

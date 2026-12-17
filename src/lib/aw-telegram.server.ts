@@ -18,6 +18,7 @@ import {
   verifyAwBot,
   type AwBotFile,
   type AwBotOption,
+  type AwBotReminders,
   type AwBotRequest,
   type AwBotSent,
   type AwBotTarget,
@@ -139,6 +140,16 @@ export async function handleAwTelegram(request: Request): Promise<Response> {
   if (!Number.isSafeInteger(req.chat_id) || req.chat_id <= 0)
     return Response.json({ error: "bad request" }, { status: 400 });
   if (req.action === "targets") return Response.json(await botTargets(req.chat_id));
+  if (req.action === "reminders") {
+    const userId = await studentByChat(req.chat_id);
+    if (!userId) return Response.json({ linked: false } satisfies AwBotReminders);
+    const r = await import("@/lib/aw-reminders.server");
+    const mine =
+      typeof req.on === "boolean"
+        ? await r.setMyReminders(userId, req.on).catch(() => r.myReminders(userId))
+        : await r.myReminders(userId);
+    return Response.json({ linked: true, ready: mine.ready, on: mine.on } satisfies AwBotReminders);
+  }
   if (req.action === "send") {
     const t = req.target;
     const valid =
