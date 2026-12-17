@@ -960,6 +960,24 @@ back to its copies and calls when someone asks.
 before it runs, marking paid works but keeps no history. Earnings paid before it have no
 payout record.
 
+## ADR-049: Late-copy alerts go to mentors from the background tick, once per copy and stage (17 December 2026)
+
+**Decision:** a copy not yet back with its student (submitted, being checked or with a
+mentor) is flagged when it has waited the admin's hours since sending (36 by default,
+6–47) and again once it passes 48 hours, the turnaround promised to students. A copy
+first seen after 48 hours gets only the late alert. Each tick's flagged copies go to
+every active mentor with a linked Telegram in one message (late first, at most 15 lines),
+and the evaluator holding a copy gets their own. Each copy and stage is inserted in
+`aw_late_alerts` before sending; if Telegram fails for everyone the claims are given back,
+and while no one can be told (no mentor has Telegram) nothing is claimed.
+
+**Reason:** the tick already runs every five minutes, as for reminders; one message per
+tick keeps mentors' chats readable, and claiming first keeps each alert to once.
+
+**Consequence:** migration 20261231240000 adds `aw_late_alerts`; before it runs, no alert
+is sent. The admin panel lists mentors who would get nothing because Telegram isn't
+linked.
+
 ## ADR-051: A renewal is the same plan bought again, queued after the current one (17 December 2026)
 
 **Decision:** there is no separate renewal product. When a student buys (or a coupon makes
@@ -977,4 +995,3 @@ own plan, as before.
 
 **Consequence:** migration 20261231260000 adds `paid_at` (filled in for past purchases);
 before it runs, a renewal starts when it's paid for, as every purchase did.
-
