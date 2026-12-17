@@ -140,7 +140,7 @@ import { CurrentAffairsPanel, type CaSection } from "@/components/current-affair
 import { HomePanel } from "@/components/home-panel";
 import { AiUsagePanel } from "@/components/ai-usage-panel";
 import { PracticeSessionsPanel } from "@/components/practice-sessions-panel";
-import { AnswerWritingAdmin } from "@/components/aw-admin-panel";
+import { AnswerWritingAdmin, type AwSection } from "@/components/aw-admin-panel";
 import { SignInSecurityPanel } from "@/components/admin-mfa";
 import { AtlasPanel } from "@/components/atlas-panel";
 import { FlashStudio } from "@/components/flash-studio-panel";
@@ -296,12 +296,7 @@ function Admin() {
       ) : section.startsWith("ca.") ? (
         <CurrentAffairsPanel section={section.slice(3) as CaSection} />
       ) : section.startsWith("aw.") ? (
-        <AnswerWritingAdmin
-          section={
-            section.slice(3) as
-              "questions" | "copies" | "plans" | "series" | "sales" | "coupons" | "staff" | "calls"
-          }
-        />
+        <AnswerWritingAdmin section={section.slice(3) as AwSection} />
       ) : section === "users" ? (
         <TelegramUsersPanel />
       ) : section === "sessions" ? (

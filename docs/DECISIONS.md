@@ -860,3 +860,21 @@ coupons and invoices migration; safe to re-run) adds `aw_reevals`. Until it runs
 aren't offered re-evaluation and mentors don't see the tab. The admin sees requests,
 waiting and answered, above the copies list in Admin → Copies. A test's ranks can change
 after results are out if a re-evaluation changes a sheet's marks.
+
+## ADR-044: The answer writing overview is worked out on each visit (17 December 2026)
+
+**Decision:** Admin → Mains answer writing → Overview reads the purchases, copies,
+re-evaluations, calls, tests and staff work when it opens (and on refresh) and works out
+the figures on the server: months and days run on India time, "paid" means Razorpay sales
+that are active or ended (not refunded or cancelled), this month is compared with the
+same number of days of last month, and the time to check is the median from sending to
+approval over the last 30 days, with the share back within the 48-hour target. Each part
+is read on its own, so a part whose migration hasn't run is left out instead of failing
+the page.
+
+**Reason:** at the current size (thousands of rows) reading live is fast and always
+right, with no counters to keep in step or jobs to run. Comparing with the same days of
+last month avoids a month-start dip looking like a fall.
+
+**Consequence:** no migration. If purchases grow past about 20,000 rows, the sales part
+should move to a database view or a daily summary table.

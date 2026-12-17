@@ -9,6 +9,7 @@ import {
   FileStack,
   MessageSquareQuote,
   ReceiptText,
+  LayoutDashboard,
   TicketPercent,
   PhoneCall,
   UserCheck,
@@ -76,6 +77,7 @@ export type AdminSectionId =
   | "bot.connection"
   | "bot.flashcards"
   | "bot.mcq"
+  | "aw.overview"
   | "aw.questions"
   | "aw.copies"
   | "aw.plans"
@@ -292,6 +294,13 @@ export const ADMIN_GROUPS: { label: string; sections: SectionDef[] }[] = [
   {
     label: "Mains answer writing",
     sections: [
+      {
+        id: "aw.overview",
+        label: "Overview",
+        icon: LayoutDashboard,
+        description:
+          "This month's sales, copies waiting and late, how fast copies come back, and each checker's work.",
+      },
       {
         id: "aw.questions",
         label: "Questions",

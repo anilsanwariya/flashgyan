@@ -11,6 +11,8 @@ import type {
   Subscription,
 } from "@/lib/aw-plans.server";
 
+import type { AwOverview } from "@/lib/aw-dashboard.server";
+
 const server = () => import("@/lib/aw-plans.server");
 
 async function assertAdmin(userId: string) {
@@ -159,4 +161,11 @@ export const adminSetSaleStatus = createServerFn({ method: "POST" })
     await assertAdmin(context.userId);
     await (await server()).setSaleStatus(data.id, data.status, data.note);
     return { ok: true };
+  });
+
+export const adminGetAwOverview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<AwOverview> => {
+    await assertAdmin(context.userId);
+    return (await import("@/lib/aw-dashboard.server")).awOverview();
   });

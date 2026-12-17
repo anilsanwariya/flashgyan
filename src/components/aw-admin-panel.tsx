@@ -22,6 +22,7 @@ import { StaffSection } from "@/components/aw-admin-staff";
 import { CallsSection } from "@/components/aw-admin-calls";
 import { SeriesSection } from "@/components/aw-admin-series";
 import { CouponsSection } from "@/components/aw-admin-coupons";
+import { OverviewSection } from "@/components/aw-admin-overview";
 import { saveBase64File } from "@/lib/save-file";
 import { adminGetInvoice } from "@/lib/aw-invoice.functions";
 
@@ -33,11 +34,18 @@ const dateText = (iso: string | null) =>
     ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
     : "—";
 
-export function AnswerWritingAdmin({
-  section,
-}: {
-  section: "questions" | "copies" | "plans" | "series" | "sales" | "coupons" | "staff" | "calls";
-}) {
+export type AwSection =
+  | "overview"
+  | "questions"
+  | "copies"
+  | "plans"
+  | "series"
+  | "sales"
+  | "coupons"
+  | "staff"
+  | "calls";
+
+export function AnswerWritingAdmin({ section }: { section: AwSection }) {
   const plans = useQuery({ queryKey: ["aw-admin-plans"], queryFn: () => adminGetPlans() });
   return (
     <div className="space-y-4">
@@ -59,6 +67,8 @@ export function AnswerWritingAdmin({
         <Loader2 className="h-5 w-5 animate-spin" />
       ) : plans.error ? (
         <p className="text-sm text-destructive">{errText(plans.error)}</p>
+      ) : section === "overview" ? (
+        <OverviewSection />
       ) : section === "questions" ? (
         <QuestionsSection plans={plans.data?.plans ?? []} />
       ) : section === "copies" ? (
