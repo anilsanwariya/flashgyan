@@ -9,6 +9,7 @@ import {
   FileStack,
   MessageSquareQuote,
   ReceiptText,
+  TicketPercent,
   PhoneCall,
   UserCheck,
   BookOpenCheck,
@@ -80,6 +81,7 @@ export type AdminSectionId =
   | "aw.plans"
   | "aw.series"
   | "aw.sales"
+  | "aw.coupons"
   | "aw.staff"
   | "aw.calls"
   | "users"
@@ -322,7 +324,14 @@ export const ADMIN_GROUPS: { label: string; sections: SectionDef[] }[] = [
         label: "Sales",
         icon: ReceiptText,
         description:
-          "Plans bought and given: give a plan by hand, and record refunds made in Razorpay.",
+          "Plans bought and given: give a plan by hand, record refunds made in Razorpay, and download invoices.",
+      },
+      {
+        id: "aw.coupons",
+        label: "Coupons & invoices",
+        icon: TicketPercent,
+        description:
+          "Coupon codes for plans and test series, and the business details printed on GST invoices.",
       },
       {
         id: "aw.staff",

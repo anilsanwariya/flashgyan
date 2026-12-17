@@ -804,3 +804,35 @@ model answers migration; safe to re-run) adds `bot_copy_sessions` and `bot_copy_
 Until it runs, `/copy` says to use the website. The bot must be redeployed in Lovable after
 merging, and it calls the site at `SITE_URL` (default `https://www.flashgyan.com`). Images
 can't be shrunk on the server, so a photo sent as a file is limited to 5 MB.
+
+## ADR-042: Coupons lower the order's price; GST invoices are made on request (17 December 2026)
+
+**Decision:** The admin makes coupon codes (percent or rupees off, for chosen plans and
+test series or all, optional dates, a total use limit and once per student). A student
+types one under a buy button; the server checks it again when the order starts and makes
+the Razorpay order for the price after it, keeping the coupon, the price before it and the
+discount on the purchase. What is left to pay is either nothing or at least ₹1 (Razorpay's
+minimum): a coupon that takes the whole price starts the plan at once, with no payment,
+recorded as a `coupon` sale. Paid uses are counted after payment, free ones claimed within
+the limit before the plan starts. Every paid purchase gets an invoice number in order
+within its prefix and financial year (`FG/2026-27/0001`), given after payment, or on the
+first download for earlier sales. The invoice PDF is made on the server each time it is
+downloaded, from the admin's business details: prices include GST, so the tax is taken
+out of the amount paid (18% by default), as CGST and SGST when the place of supply is
+the seller's state (or the student's state isn't known) and IGST otherwise. Students can
+add a name, GSTIN and state to print on it.
+
+**Reason:** lowering the order's amount keeps one price check (the webhook compares the
+amount paid with the purchase) and shows the discount on the invoice. Making the PDF on
+request needs no storage and always uses the current details; the number, not the file,
+is what must never change. Business details are settings, not code, because they belong
+to the business and can change.
+
+**Consequence:** migration `20261231190000_answer_writing_invoices_coupons.sql` (after the
+Telegram copies migration; safe to re-run) adds `aw_coupons`, the invoice settings and
+counters, the purchase's coupon, discount, invoice number and billing columns,
+`aw_assign_invoice`, `aw_use_coupon`, and the `coupon` sale source. Until it runs,
+buying without a coupon works, coupons say they're not switched on, and invoices aren't
+offered. Invoices appear once the legal name, GSTIN, address and state are saved in
+Admin → Coupons & invoices. A paid sale may go slightly over a coupon's use limit when
+several students pay at once. Refunds still need a credit note made by hand.

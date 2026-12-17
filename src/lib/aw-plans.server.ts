@@ -11,6 +11,7 @@ import {
   webhookSignatureValid,
 } from "@/lib/razorpay";
 import { isPlaceholderEmail } from "../../supabase/functions/_shared/tg-link.ts";
+import { afterPaid, quoteCoupon, salesExtras, countCouponUse } from "@/lib/aw-invoice.server";
 
 // The aw_ tables aren't in the generated types until Lovable regenerates them.
 const db = supabaseAdmin as unknown as SupabaseClient;
@@ -40,7 +41,8 @@ export type Subscription = {
   plan_id: string;
   plan: Plan;
   status: SubscriptionStatus;
-  source: "razorpay" | "admin";
+  // "coupon": made free by a coupon, so no payment.
+  source: "razorpay" | "admin" | "coupon";
   note: string;
   amount_paise: number;
   razorpay_order_id: string | null;
@@ -190,6 +192,7 @@ function razorpayAuth() {
 }
 
 export type CheckoutOrder = {
+  free?: false;
   key_id: string;
   order_id: string;
   amount: number;
@@ -199,9 +202,36 @@ export type CheckoutOrder = {
   name: string | null;
 };
 
-// Starts a purchase: a pending row and a Razorpay order for the plan's price.
-export async function createOrder(userId: string, planId: string): Promise<CheckoutOrder> {
-  const auth = razorpayAuth();
+// Checks a coupon before checkout, to show the price after it.
+export async function couponForPlan(userId: string, planId: string, code: string) {
+  const { data: plan, error } = await db
+    .from("aw_plans")
+    .select("id, price_paise")
+    .eq("id", planId)
+    .eq("on_sale", true)
+    .maybeSingle();
+  if (error) fail(error);
+  if (!plan) throw new Error("This plan isn't on sale any more.");
+  const p = plan as { id: string; price_paise: number };
+  const q = await quoteCoupon(userId, p.id, code, p.price_paise);
+  return {
+    code: q.code,
+    price_paise: q.price_paise,
+    discount_paise: q.discount_paise,
+    final_paise: q.final_paise,
+  };
+}
+
+// A coupon that took the whole price: the plan started with no payment.
+export type FreeOrder = { free: true; plan_name: string };
+
+// Starts a purchase: a pending row and a Razorpay order for the plan's price,
+// less a coupon's discount. A coupon that makes it free starts the plan now.
+export async function createOrder(
+  userId: string,
+  planId: string,
+  couponCode?: string,
+): Promise<CheckoutOrder | FreeOrder> {
   const { data: plan, error } = await db
     .from("aw_plans")
     .select(PLAN_COLS)
@@ -211,10 +241,24 @@ export async function createOrder(userId: string, planId: string): Promise<Check
   if (error) fail(error);
   if (!plan) throw new Error("This plan isn't on sale any more.");
   const p = plan as Plan;
+  const quote = couponCode?.trim()
+    ? await quoteCoupon(userId, p.id, couponCode, p.price_paise)
+    : null;
+  const couponFields = quote
+    ? {
+        coupon_id: quote.coupon_id,
+        coupon_code: quote.code,
+        list_price_paise: p.price_paise,
+        discount_paise: quote.discount_paise,
+      }
+    : {};
+  if (quote && quote.final_paise === 0) return startFree(userId, p, quote.coupon_id, couponFields);
 
+  const auth = razorpayAuth();
+  const amount = quote ? quote.final_paise : p.price_paise;
   const { data: sub, error: subError } = await db
     .from("aw_subscriptions")
-    .insert({ user_id: userId, plan_id: p.id, plan: p, amount_paise: p.price_paise })
+    .insert({ user_id: userId, plan_id: p.id, plan: p, amount_paise: amount, ...couponFields })
     .select("id")
     .single();
   if (subError || !sub) fail(subError);
@@ -223,10 +267,10 @@ export async function createOrder(userId: string, planId: string): Promise<Check
     method: "POST",
     headers: { authorization: auth.header, "content-type": "application/json" },
     body: JSON.stringify({
-      amount: p.price_paise,
+      amount,
       currency: "INR",
       receipt: sub.id,
-      notes: { subscription_id: sub.id, plan: p.name },
+      notes: { subscription_id: sub.id, plan: p.name, ...(quote ? { coupon: quote.code } : {}) },
     }),
   });
   const order = (await res.json().catch(() => ({}))) as {
@@ -245,12 +289,42 @@ export async function createOrder(userId: string, planId: string): Promise<Check
   return {
     key_id: auth.id,
     order_id: order.id,
-    amount: p.price_paise,
+    amount,
     currency: "INR",
     plan_name: p.name,
     email: email && !isPlaceholderEmail(email) ? email : null,
     name: meta.full_name ?? meta.name ?? null,
   };
+}
+
+// A plan made free by a coupon: the coupon's use is claimed within its limit
+// first, then the plan starts now.
+async function startFree(
+  userId: string,
+  p: Plan,
+  couponId: string,
+  couponFields: Record<string, unknown>,
+): Promise<FreeOrder> {
+  if (!(await countCouponUse(couponId, true))) throw new Error("This coupon has been used up.");
+  const starts = new Date();
+  const { data: sub, error } = await db
+    .from("aw_subscriptions")
+    .insert({
+      user_id: userId,
+      plan_id: p.id,
+      plan: p,
+      amount_paise: 0,
+      source: "coupon",
+      status: "active",
+      starts_at: starts.toISOString(),
+      ends_at: new Date(starts.getTime() + p.validity_days * 86_400_000).toISOString(),
+      ...couponFields,
+    })
+    .select(SUB_COLS)
+    .single();
+  if (error || !sub) fail(error);
+  await grantCredits(sub as Subscription);
+  return { free: true, plan_name: p.name };
 }
 
 // Starts the plan bought with this order, once. Called by checkout's handler
@@ -289,6 +363,7 @@ async function activate(
   if (upError) fail(upError);
   if (!updated) return withLiveStatus(sub); // the other path got there first
   await grantCredits(updated as Subscription);
+  await afterPaid(sub.id);
   return updated as Subscription;
 }
 
@@ -401,7 +476,13 @@ export async function deletePlan(id: string): Promise<"deleted" | "taken_off_sal
   return "deleted";
 }
 
-export type Sale = Subscription & { student: string };
+export type Sale = Subscription & {
+  student: string;
+  // From the coupons and invoices migration; empty before it runs.
+  invoice_no: string | null;
+  coupon_code: string | null;
+  discount_paise: number;
+};
 
 export async function sales(status: SubscriptionStatus | "all"): Promise<Sale[]> {
   let q = db
@@ -419,8 +500,17 @@ export async function sales(status: SubscriptionStatus | "all"): Promise<Sale[]>
   const rows = ((data ?? []) as Subscription[])
     .map(withLiveStatus)
     .filter((s) => status === "all" || s.status === status);
-  const names = await studentNames([...new Set(rows.map((r) => r.user_id))]);
-  return rows.map((r) => ({ ...r, student: names.get(r.user_id) ?? r.user_id.slice(0, 8) }));
+  const [names, extras] = await Promise.all([
+    studentNames([...new Set(rows.map((r) => r.user_id))]),
+    salesExtras(rows.map((r) => r.id)),
+  ]);
+  return rows.map((r) => ({
+    ...r,
+    student: names.get(r.user_id) ?? r.user_id.slice(0, 8),
+    invoice_no: extras.get(r.id)?.invoice_no ?? null,
+    coupon_code: extras.get(r.id)?.coupon_code ?? null,
+    discount_paise: extras.get(r.id)?.discount_paise ?? 0,
+  }));
 }
 
 // How a student shows to the admin: their email, or their Telegram name for a

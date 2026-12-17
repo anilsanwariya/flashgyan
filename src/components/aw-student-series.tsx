@@ -18,7 +18,7 @@ import type { MySeries, MyTest, SeriesOnSale } from "@/lib/aw-series.server";
 import { getMyCopyUrl } from "@/lib/aw-copies.functions";
 import { COPY_STATUS_TEXT } from "@/lib/aw-copies";
 import { istText } from "@/lib/aw-series";
-import { useCheckout } from "@/components/aw-checkout";
+import { BuyButton } from "@/components/aw-checkout";
 import { Uploader } from "@/components/aw-student-desk";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
@@ -90,7 +90,6 @@ function SeriesCard({
   payments: boolean;
   signedIn: boolean;
 }) {
-  const { buy, busy } = useCheckout(signedIn);
   const first = series.tests[0];
   const last = series.tests[series.tests.length - 1];
   return (
@@ -120,18 +119,12 @@ function SeriesCard({
           ))}
         </ul>
       )}
-      <button
-        type="button"
-        disabled={Boolean(busy) || !payments}
-        onClick={() => void buy(series.plan_id)}
-        className="mt-5 h-12 rounded-2xl bg-teal-700 font-bold text-white transition-all active:scale-[0.98] disabled:opacity-60"
-      >
-        {!payments
-          ? "Payments open soon"
-          : busy === series.plan_id
-            ? "Opening…"
-            : `Buy for ${rupees(series.price_paise)}`}
-      </button>
+      <BuyButton
+        planId={series.plan_id}
+        price={series.price_paise}
+        payments={payments}
+        signedIn={signedIn}
+      />
     </article>
   );
 }

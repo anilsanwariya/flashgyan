@@ -35,6 +35,8 @@ test("answer writing lists only plans on sale, with GST-inclusive prices", async
   const waiting = page.getByRole("button", { name: "Payments open soon" });
   await expect(waiting).toHaveCount(2);
   for (const b of await waiting.all()) await expect(b).toBeDisabled();
+  // Coupons are offered only once payments are open and the student is signed in.
+  await expect(page.getByText("Have a coupon?")).toHaveCount(0);
 });
 
 test("homepage shows the right install prompt for the device", async ({ page }, testInfo) => {
