@@ -131,6 +131,19 @@ function must check the role** (checked for every function on 14 December 2026).
   and never shown to the student or the evaluator. It is advice: approving or sending
   back stays the mentor's decision.
 
+### Copies sent through the Telegram bot
+
+- `/api/aw/telegram` takes only calls signed by the bot: an HMAC-SHA256 of the body with a
+  key made from `TELEGRAM_BOT_TOKEN` (which only the bot and the server hold), made in the
+  last five minutes. Anything else gets 401.
+- The student is the website account linked to the private chat (`profiles.telegram_id`);
+  an unlinked chat can send nothing. The copy goes through the same `startCopy` and
+  `submitCopy` as a website upload, so plans, daily limits, checks and test deadlines are
+  checked on the server; the bot only holds Telegram file ids, and the server fetches the
+  files from Telegram itself (20 MB per PDF, 5 MB per image, 40 pages, 25 MB per copy).
+- `bot_copy_sessions` and `bot_copy_add_file` are service role only.
+- Checked copies are sent only to the chat linked to the copy's owner.
+
 ### Model answers
 
 - Model answers live on `aw_questions` (service role only) and their files in the private

@@ -87,3 +87,39 @@ export async function buildCopyPdf(files: File[], code: string): Promise<Uint8Ar
   }
   return bytes;
 }
+
+// The copy's PDF on the server, from pages sent through the Telegram bot
+// (Telegram's JPEG photos, JPG or PNG files, PDFs), in order, stamped like a
+// copy made in the browser. No resizing: Telegram has already shrunk photos.
+export async function copyPdfFromPages(
+  pages: { kind: "photo" | "jpeg" | "png" | "pdf"; bytes: Uint8Array }[],
+  code: string,
+): Promise<{ bytes: Uint8Array; pages: number }> {
+  const out = await PDFDocument.create();
+  for (const p of pages) {
+    if (p.kind === "pdf") {
+      const src = await PDFDocument.load(p.bytes, { ignoreEncryption: true }).catch(() => {
+        throw new Error("A PDF you sent can't be read. Please send photos of the pages instead.");
+      });
+      for (const page of await out.copyPages(src, src.getPageIndices())) out.addPage(page);
+    } else {
+      const img =
+        p.kind === "png"
+          ? await out.embedPng(p.bytes)
+          : await out.embedJpg(p.bytes).catch(() => {
+              throw new Error("A photo couldn't be read. Please send it again as a photo.");
+            });
+      const height = (A4_WIDTH * img.height) / img.width;
+      out.addPage([A4_WIDTH, height]).drawImage(img, { x: 0, y: 0, width: A4_WIDTH, height });
+    }
+    if (out.getPageCount() > MAX_COPY_PAGES)
+      throw new Error(`A copy can have at most ${MAX_COPY_PAGES} pages.`);
+  }
+  if (!out.getPageCount()) throw new Error("Send photos of your pages, or a PDF.");
+  await stampCopy(out, code);
+  out.setTitle(code);
+  const bytes = await out.save();
+  if (bytes.byteLength > MAX_COPY_BYTES)
+    throw new Error("The copy is over 25 MB. Send the pages as photos rather than files.");
+  return { bytes, pages: out.getPageCount() };
+}
