@@ -16,6 +16,7 @@ import {
   adminQuestionUploadUrl,
   adminSaveQuestion,
 } from "@/lib/aw-copies.functions";
+import { adminGetModels, adminSaveModel } from "@/lib/aw-model.functions";
 import { COPY_STATUS_TEXT, istDay, type CopyStatus } from "@/lib/aw-copies";
 import type { QuestionView } from "@/lib/aw-copies.server";
 import type { Plan } from "@/lib/aw-plans.server";
@@ -57,7 +58,38 @@ type Draft = {
   word_limit: number | null;
   plan_ids: string[];
   position: number;
+  // The model answer (typed, and/or a photo or PDF); models_ready is false
+  // before its migration has run.
+  model_text: string;
+  model_path: string | null;
+  model_type: "pdf" | "image" | null;
+  model_url?: string | null;
+  models_ready: boolean;
 };
+
+const NO_MODEL = { model_text: "", model_path: null, model_type: null, model_url: null };
+
+// Uploads a question's photo or PDF (or its model answer's) and returns where it went.
+async function uploadFile(file: File): Promise<{ path: string; type: "pdf" | "image" }> {
+  const ext =
+    file.type === "application/pdf"
+      ? "pdf"
+      : file.type === "image/png"
+        ? "png"
+        : file.type === "image/webp"
+          ? "webp"
+          : file.type === "image/jpeg"
+            ? "jpg"
+            : null;
+  if (!ext) throw new Error("Attach a PDF, JPG, PNG or WebP file.");
+  if (file.size > 15 * 1024 * 1024) throw new Error("Keep the file under 15 MB.");
+  const up = await adminQuestionUploadUrl({ data: { ext } });
+  const { error } = await supabase.storage
+    .from("aw-copies")
+    .uploadToSignedUrl(up.path, up.token, file, { contentType: file.type });
+  if (error) throw new Error(error.message);
+  return { path: up.path, type: ext === "pdf" ? "pdf" : "image" };
+}
 
 export function QuestionsSection({ plans }: { plans: Plan[] }) {
   const qc = useQueryClient();
@@ -68,6 +100,13 @@ export function QuestionsSection({ plans }: { plans: Plan[] }) {
     queryKey: ["aw-admin-questions", from],
     queryFn: () => adminGetQuestions({ data: { from, to } }),
   });
+  const ids = (questions.data?.questions ?? []).map((q) => q.id);
+  const models = useQuery({
+    queryKey: ["aw-admin-models", ids],
+    queryFn: () => adminGetModels({ data: { ids } }),
+    enabled: ids.length > 0,
+  });
+  const modelsReady = models.data?.ready ?? true;
   const [editing, setEditing] = useState<Draft | null>(null);
 
   const planName = (id: string) => plans.find((p) => p.id === id)?.name ?? "Old plan";
@@ -106,6 +145,8 @@ export function QuestionsSection({ plans }: { plans: Plan[] }) {
               word_limit: 150,
               plan_ids: [],
               position: byDay.get(today)?.length ?? 0,
+              ...NO_MODEL,
+              models_ready: modelsReady,
             })
           }
         >
@@ -138,51 +179,84 @@ export function QuestionsSection({ plans }: { plans: Plan[] }) {
               {dayText(day)}
               {day === today && <span className="ml-2 text-xs text-emerald-700">Today</span>}
             </h3>
-            {qs.map((q) => (
-              <div key={q.id} className="rounded-xl border border-border bg-card p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs text-muted-foreground">
-                      {q.marks} marks{q.word_limit ? ` · ${q.word_limit} words` : ""} ·{" "}
-                      {q.plan_ids.length ? q.plan_ids.map(planName).join(", ") : "All plans"}
+            {qs.map((q) => {
+              const m = models.data?.models[q.id];
+              return (
+                <div key={q.id} className="rounded-xl border border-border bg-card p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs text-muted-foreground">
+                        {q.marks} marks{q.word_limit ? ` · ${q.word_limit} words` : ""} ·{" "}
+                        {q.plan_ids.length ? q.plan_ids.map(planName).join(", ") : "All plans"}
+                      </div>
+                      {q.title && <div className="font-medium">{q.title}</div>}
+                      {q.body && (
+                        <p className="line-clamp-3 whitespace-pre-wrap text-sm">{q.body}</p>
+                      )}
+                      {q.file_url && (
+                        <a
+                          href={q.file_url}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="inline-flex items-center gap-1 text-sm text-primary"
+                        >
+                          <FileText className="h-4 w-4" /> Attached{" "}
+                          {q.file_type === "pdf" ? "PDF" : "photo"}
+                        </a>
+                      )}
+                      {modelsReady && (
+                        <div className="mt-1 text-xs">
+                          {m ? (
+                            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                              Model answer added
+                              {m.text.trim() && m.path
+                                ? " (typed and file)"
+                                : m.path
+                                  ? " (file)"
+                                  : ""}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">No model answer yet</span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    {q.title && <div className="font-medium">{q.title}</div>}
-                    {q.body && <p className="line-clamp-3 whitespace-pre-wrap text-sm">{q.body}</p>}
-                    {q.file_url && (
-                      <a
-                        href={q.file_url}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="inline-flex items-center gap-1 text-sm text-primary"
+                    <div className="flex gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Edit"
+                        onClick={() =>
+                          setEditing({
+                            ...q,
+                            file_type: q.file_type as Draft["file_type"],
+                            ...(m
+                              ? {
+                                  model_text: m.text,
+                                  model_path: m.path,
+                                  model_type: m.type,
+                                  model_url: m.url,
+                                }
+                              : NO_MODEL),
+                            models_ready: modelsReady,
+                          })
+                        }
                       >
-                        <FileText className="h-4 w-4" /> Attached{" "}
-                        {q.file_type === "pdf" ? "PDF" : "photo"}
-                      </a>
-                    )}
-                  </div>
-                  <div className="flex gap-1">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Edit"
-                      onClick={() =>
-                        setEditing({ ...q, file_type: q.file_type as Draft["file_type"] })
-                      }
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Delete"
-                      onClick={() => void remove(q)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Delete"
+                        onClick={() => void remove(q)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </section>
         ))
       )}
@@ -204,32 +278,15 @@ function QuestionForm({
   const [busy, setBusy] = useState("");
   const dailyPlans = plans.filter((p) => p.daily_answers > 0);
 
-  async function attach(file: File) {
-    const ext =
-      file.type === "application/pdf"
-        ? "pdf"
-        : file.type === "image/png"
-          ? "png"
-          : file.type === "image/webp"
-            ? "webp"
-            : file.type === "image/jpeg"
-              ? "jpg"
-              : null;
-    if (!ext) return toast.error("Attach a PDF, JPG, PNG or WebP file.");
-    if (file.size > 15 * 1024 * 1024) return toast.error("Keep the file under 15 MB.");
+  async function attach(file: File, to: "question" | "model") {
     setBusy("Uploading…");
     try {
-      const up = await adminQuestionUploadUrl({ data: { ext } });
-      const { error } = await supabase.storage
-        .from("aw-copies")
-        .uploadToSignedUrl(up.path, up.token, file, { contentType: file.type });
-      if (error) throw new Error(error.message);
-      setQ({
-        ...q,
-        file_path: up.path,
-        file_type: ext === "pdf" ? "pdf" : "image",
-        file_url: null,
-      });
+      const up = await uploadFile(file);
+      setQ(
+        to === "question"
+          ? { ...q, file_path: up.path, file_type: up.type, file_url: null }
+          : { ...q, model_path: up.path, model_type: up.type, model_url: null },
+      );
       toast.success("Attached");
     } catch (e) {
       toast.error(errText(e));
@@ -241,7 +298,7 @@ function QuestionForm({
   async function save() {
     setBusy("Saving…");
     try {
-      await adminSaveQuestion({
+      const saved = await adminSaveQuestion({
         data: {
           ...(q.id ? { id: q.id } : {}),
           day: q.day,
@@ -255,8 +312,21 @@ function QuestionForm({
           position: q.position,
         },
       });
+      const modelChanged =
+        q.model_text.trim() !== draft.model_text.trim() || q.model_path !== draft.model_path;
+      if (q.models_ready && modelChanged) {
+        await adminSaveModel({
+          data: {
+            question_id: saved.id,
+            text: q.model_text,
+            path: q.model_path,
+            type: q.model_path ? q.model_type : null,
+          },
+        });
+      }
       toast.success("Question saved");
       await qc.invalidateQueries({ queryKey: ["aw-admin-questions"] });
+      await qc.invalidateQueries({ queryKey: ["aw-admin-models"] });
       onDone();
     } catch (e) {
       toast.error(errText(e));
@@ -356,7 +426,7 @@ function QuestionForm({
             onChange={(e) => {
               const f = e.target.files?.[0];
               e.target.value = "";
-              if (f) void attach(f);
+              if (f) void attach(f, "question");
             }}
           />
         </label>
@@ -373,6 +443,72 @@ function QuestionForm({
               Remove
             </Button>
           </>
+        )}
+      </div>
+      <div className="space-y-2 rounded-xl border border-border/70 p-3">
+        <Label htmlFor="awq-model">Model answer</Label>
+        {q.models_ready ? (
+          <>
+            <p className="text-xs text-muted-foreground">
+              Students see it once they've sent their answer, or after the day ends (India time).
+              Evaluators see it while checking.
+            </p>
+            <Textarea
+              id="awq-model"
+              rows={6}
+              value={q.model_text}
+              onChange={(e) => setQ({ ...q, model_text: e.target.value })}
+              placeholder="Type the model answer, or attach a photo or PDF of a handwritten one below"
+            />
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-input px-3">
+                <FileText className="h-4 w-4" />{" "}
+                {q.model_path ? "Replace model answer file" : "Attach photo or PDF"}
+                <input
+                  type="file"
+                  accept="application/pdf,image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void attach(f, "model");
+                  }}
+                />
+              </label>
+              {q.model_path && (
+                <>
+                  {q.model_url ? (
+                    <a
+                      href={q.model_url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="text-primary"
+                    >
+                      Open {q.model_type === "pdf" ? "PDF" : "photo"}
+                    </a>
+                  ) : (
+                    <span className="text-muted-foreground">
+                      {q.model_type === "pdf" ? "PDF" : "Photo"} attached
+                    </span>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      setQ({ ...q, model_path: null, model_type: null, model_url: null })
+                    }
+                  >
+                    Remove
+                  </Button>
+                </>
+              )}
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Run the migration <code>20261231170000_answer_writing_model_answers.sql</code> in
+            Lovable's SQL editor to add model answers.
+          </p>
         )}
       </div>
       <div className="space-y-2">

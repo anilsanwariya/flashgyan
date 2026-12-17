@@ -530,9 +530,13 @@ export async function deleteQuestion(id: string) {
   if (count) throw new Error("Students have answered this question, so it stays.");
   const { data } = await db.from("aw_questions").select("file_path").eq("id", id).maybeSingle();
   const path = (data as { file_path: string | null } | null)?.file_path;
+  // Its model answer file too (none before the model answers migration).
+  const { modelPathOf } = await import("@/lib/aw-model.server");
+  const modelPath = await modelPathOf(id);
   const { error: e } = await db.from("aw_questions").delete().eq("id", id);
   if (e) fail(e);
-  if (path) await store().remove([path]);
+  const files = [path, modelPath].filter(Boolean) as string[];
+  if (files.length) await store().remove(files);
 }
 
 export async function questionUploadUrl(ext: "pdf" | "jpg" | "png" | "webp") {
