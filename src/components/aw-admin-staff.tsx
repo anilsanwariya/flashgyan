@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { adminGetStaff, adminMarkPaid, adminSaveStaff } from "@/lib/aw-staff.functions";
 import type { StaffAdminRow, StaffRole } from "@/lib/aw-staff.server";
 import { RatingText } from "@/components/aw-copy-chat";
+import { PayoutsPanel } from "@/components/aw-admin-payouts";
 
 const rupees = (paise: number) =>
   `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -42,6 +43,7 @@ const BLANK: Form = {
 const KEY = ["aw-admin-staff"];
 
 export function StaffSection() {
+  const qc = useQueryClient();
   const staff = useQuery({ queryKey: KEY, queryFn: () => adminGetStaff() });
   const [editing, setEditing] = useState<Form | null>(null);
 
@@ -104,8 +106,12 @@ export function StaffSection() {
       )}
       <p className="text-xs text-muted-foreground">
         A checker earns their rate when a mentor approves the copy; a mentor's own checking goes to
-        the student without a second approval. Pay outside the site, then mark it paid here.
+        the student without a second approval. Pay outside the site, then mark it paid below, or
+        mark everyone's unpaid total paid from their row.
       </p>
+      {rows.length > 0 && (
+        <PayoutsPanel onPaid={() => void qc.invalidateQueries({ queryKey: KEY })} />
+      )}
     </div>
   );
 }
@@ -133,8 +139,12 @@ function StaffRow({ s, onEdit }: { s: StaffAdminRow; onEdit: () => void }) {
     setBusy(true);
     try {
       const r = await adminMarkPaid({ data: { staff_id: s.user_id } });
-      toast.success(`${rupees(r.paise)} for ${r.copies} copies marked paid`);
-      await qc.invalidateQueries({ queryKey: KEY });
+      toast.success(`${rupees(r.paise)} for ${r.copies} copies and calls marked paid`);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: KEY }),
+        qc.invalidateQueries({ queryKey: ["aw-admin-payout-preview"] }),
+        qc.invalidateQueries({ queryKey: ["aw-admin-payout-history"] }),
+      ]);
     } catch (e) {
       toast.error(errText(e));
     } finally {

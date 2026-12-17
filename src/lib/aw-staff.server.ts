@@ -34,6 +34,7 @@ import {
   type Copy,
 } from "@/lib/aw-copies.server";
 import { LOCK_HOURS, MAX_HELD, isLate, isTakeable, marksValid } from "@/lib/aw-copies";
+import type { PayoutRecord } from "@/lib/aw-payouts.server";
 import { checkedCaption } from "../../supabase/functions/_shared/aw-bot-link.ts";
 
 const db = supabaseAdmin as unknown as SupabaseClient;
@@ -57,6 +58,8 @@ function fail(error: { message: string } | null | undefined): never {
 }
 
 export type StaffRole = "evaluator" | "mentor";
+
+export type MyPayout = Omit<PayoutRecord, "name" | "staff_id">;
 
 export type Staff = {
   user_id: string;
@@ -263,6 +266,8 @@ export type StaffDesk = {
   // Mentors: the latest ratings, with comments.
   ratings: TeamRating[];
   earned: { unpaid_paise: number; paid_paise: number; copies: number };
+  // Their recent payouts (empty until the payouts migration runs).
+  payouts: MyPayout[];
   // The staff member's own average from students' ratings.
   my_rating: RatingSummary;
 };
@@ -277,6 +282,7 @@ const EMPTY_DESK: StaffDesk = {
   team: [],
   ratings: [],
   earned: { unpaid_paise: 0, paid_paise: 0, copies: 0 },
+  payouts: [],
   my_rating: { average: null, count: 0 },
 };
 
@@ -291,7 +297,7 @@ export async function staffDesk(userId: string): Promise<StaffDesk> {
   if (!me || !me.active) return { ...EMPTY_DESK, me };
 
   const nowIso = new Date().toISOString();
-  const [queueRes, mineRes, earnRes, ratings] = await Promise.all([
+  const [queueRes, mineRes, earnRes, ratings, payouts] = await Promise.all([
     db
       .from("aw_copies")
       .select(STAFF_COPY_COLS, { count: "exact" })
@@ -306,6 +312,7 @@ export async function staffDesk(userId: string): Promise<StaffDesk> {
       .order("taken_at"),
     db.from("aw_earnings").select("amount_paise, paid_at").eq("staff_id", userId),
     ratingsByEvaluator(),
+    import("@/lib/aw-payouts.server").then((m) => m.myPayouts(userId)),
   ]);
   if (queueRes.error) fail(queueRes.error);
   if (mineRes.error) fail(mineRes.error);
@@ -331,6 +338,7 @@ export async function staffDesk(userId: string): Promise<StaffDesk> {
       paid_paise: earnings.filter((e) => e.paid_at).reduce((n, e) => n + e.amount_paise, 0),
       copies: earnings.length,
     },
+    payouts,
   };
   if (me.role === "mentor") {
     const { data, error } = await db
@@ -870,17 +878,14 @@ export async function saveStaff(input: StaffInput): Promise<Staff> {
   return data as Staff;
 }
 
-// Marks everything a staff member has earned so far as paid.
-export async function markPaid(staffId: string): Promise<{ paise: number; copies: number }> {
-  const { data, error } = await db
-    .from("aw_earnings")
-    .update({ paid_at: new Date().toISOString() })
-    .eq("staff_id", staffId)
-    .is("paid_at", null)
-    .select("amount_paise");
-  if (error) fail(error);
-  const rows = (data ?? []) as { amount_paise: number }[];
-  return { paise: rows.reduce((n, r) => n + r.amount_paise, 0), copies: rows.length };
+// Marks everything a staff member has earned so far as paid (a payout from
+// their first unpaid day to today).
+export async function markPaid(
+  staffId: string,
+  adminId: string | null = null,
+): Promise<{ paise: number; copies: number }> {
+  const { payAll } = await import("@/lib/aw-payouts.server");
+  return payAll(staffId, adminId);
 }
 
 // A copy's student's progress, for the evaluator holding it or any mentor.

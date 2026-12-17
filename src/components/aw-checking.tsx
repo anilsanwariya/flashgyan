@@ -204,7 +204,43 @@ function Summary({ d }: { d: StaffDesk }) {
           more than two days.
         </p>
       )}
+      {d.payouts.length > 0 && <Payouts payouts={d.payouts} />}
     </div>
+  );
+}
+
+const shortDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+
+function Payouts({ payouts }: { payouts: StaffDesk["payouts"] }) {
+  return (
+    <details className="rounded-2xl border border-border/60 bg-white/70 p-3 text-sm dark:bg-black/30">
+      <summary className="cursor-pointer font-semibold">Payments to you ({payouts.length})</summary>
+      <ul className="mt-2 divide-y">
+        {payouts.map((p) => (
+          <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5">
+            <span>
+              {shortDay(p.period_from)} – {shortDay(p.period_to)}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {p.items} item{p.items === 1 ? "" : "s"} · paid{" "}
+              {new Date(p.paid_at).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                timeZone: "Asia/Kolkata",
+              })}
+              {p.reference && ` · ref ${p.reference}`}
+            </span>
+            <span className="ml-auto font-semibold">{rupees(p.amount_paise)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

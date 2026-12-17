@@ -939,3 +939,24 @@ for the admin to run; claiming first is the simplest way to make sending exactly
 **Consequence:** migration 20261231220000 adds `aw_reminders` and `aw_reminder_prefs`;
 before it runs, nothing is sent. The bot needs redeploying for `/reminders`; the rest
 works without it. Reminders depend on the current affairs tick schedule being set up.
+
+## ADR-048: Staff are paid by period, with a payout record per person (17 December 2026)
+
+**Decision:** the admin pays evaluators and mentors for a period of India days (last
+month by default). The Staff section shows each person's unpaid earnings in it, lets the
+admin pick who to pay, download the amounts and every copy and call as CSV (made in the
+browser from the same data), and mark them paid with an optional UPI or bank reference.
+Each person paid gets an `aw_payouts` row (period, amount, items, reference, admin), and
+their earnings are stamped with it only where `paid_at` is still empty; the row is then
+corrected to what was actually marked, or removed if another admin got there first. The
+row's "Paid" button stays, as a payout from the first unpaid day to today. Staff see their
+own payouts on the checking page. Money still moves outside the site.
+
+**Reason:** paying per period matches how staff are paid (monthly or twice a month) and
+leaves late approvals for the next period; a record per payout lets a payment be traced
+back to its copies and calls when someone asks.
+
+**Consequence:** migration 20261231230000 adds `aw_payouts` and `aw_earnings.payout_id`;
+before it runs, marking paid works but keeps no history. Earnings paid before it have no
+payout record.
+
