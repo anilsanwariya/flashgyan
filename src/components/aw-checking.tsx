@@ -43,6 +43,8 @@ import type { InboxItem } from "@/lib/aw-chat.server";
 import { getChatInbox } from "@/lib/aw-chat.functions";
 import { ChatBox, RatingText, Stars } from "@/components/aw-copy-chat";
 import { StudentProgressButton } from "@/components/aw-progress";
+import { FeedbackChips } from "@/components/aw-feedback-snippets";
+import { addSnippet } from "@/lib/aw-feedback";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 const rupees = (paise: number) =>
@@ -633,6 +635,7 @@ function CheckCard({ c, mentor }: { c: CopyCard; mentor: boolean }) {
           </label>
         )}
       </div>
+      <FeedbackChips copy={c} onPick={(b) => setFeedback((f) => addSnippet(f, b))} />
       <label className="block text-sm">
         <span className="block text-xs text-muted-foreground">
           Overall feedback for the student
