@@ -140,5 +140,5 @@ export const adminMarkPaid = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ staff_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.userId);
-    return (await server()).markPaid(data.staff_id);
+    return (await server()).markPaid(data.staff_id, context.userId);
   });
