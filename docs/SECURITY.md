@@ -104,6 +104,15 @@ function must check the role** (checked for every function on 14 December 2026).
   be uploaded under that copy's code, and the earlier file's path is kept on the request.
   Answering is once only (a conditional update from open), so two mentors can't both
   change the marks.
+- A daily copy's question count comes from the student's per-file counts, checked on the
+  server against the PDF's real page count and today's answers left; a picked paper and
+  subject must be on the admin's active list.
+- Copy chats (`aw_messages`, `aw_chat_seen`) and ratings (`aw_ratings`) are service role
+  only. A chat is readable and writable only by the copy's student, the evaluator it is
+  with, and active mentors (anyone else gets "Copy not found"); it is open from sending
+  until 14 days after checking, capped at 200 messages of 2,000 characters. A student
+  rates only their own checked copy within 7 days; the rating keeps the evaluator at that
+  time. Evaluators see only their own average; mentors and the admin see each rating.
 
 ### Checking staff
 

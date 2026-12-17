@@ -10,8 +10,12 @@ import type {
   StartedCopy,
   StudentDesk,
 } from "@/lib/aw-copies.server";
+import type { Subject } from "@/lib/aw-copy-extras.server";
+import { MAX_COPY_PAGES } from "@/lib/aw-copies";
+import { MAX_QUESTIONS_PER_FILE } from "@/lib/aw-copy-rules";
 
 const server = () => import("@/lib/aw-copies.server");
+const extras = () => import("@/lib/aw-copy-extras.server");
 
 async function assertAdmin(userId: string) {
   const { requireAdminMfa } = await import("@/lib/admin-mfa.server");
@@ -29,6 +33,15 @@ async function assertAdmin(userId: string) {
 
 const STATUSES = ["draft", "submitted", "checking", "review", "checked", "rejected"] as const;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+// The paper and subject a student picked for a copy.
+const picked = {
+  paper: z.string().trim().min(1).max(80).optional(),
+  subject: z.string().trim().min(1).max(120).optional(),
+};
+const part = z.object({
+  pages: z.number().int().min(1).max(MAX_COPY_PAGES),
+  questions: z.number().int().min(0).max(MAX_QUESTIONS_PER_FILE),
+});
 
 // ---------- Students ----------
 
@@ -43,8 +56,16 @@ export const startCopy = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .discriminatedUnion("kind", [
-        z.object({ kind: z.literal("daily"), question_id: z.string().uuid() }),
-        z.object({ kind: z.literal("paper"), title: z.string().trim().min(2).max(160) }),
+        z.object({
+          kind: z.literal("daily"),
+          question_id: z.string().uuid().optional(),
+          ...picked,
+        }),
+        z.object({
+          kind: z.literal("paper"),
+          title: z.string().trim().min(2).max(160),
+          ...picked,
+        }),
         z.object({ kind: z.literal("test"), test_id: z.string().uuid() }),
       ])
       .parse(d),
@@ -55,9 +76,16 @@ export const startCopy = createServerFn({ method: "POST" })
 
 export const submitCopy = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ copy_id: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        copy_id: z.string().uuid(),
+        parts: z.array(part).min(1).max(MAX_COPY_PAGES).optional(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data, context }): Promise<Copy> =>
-    (await server()).submitCopy(context.userId, data.copy_id),
+    (await server()).submitCopy(context.userId, data.copy_id, data.parts),
   );
 
 export const getMyCopyUrl = createServerFn({ method: "POST" })
@@ -138,4 +166,40 @@ export const adminGetCopyUrl = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.userId);
     return (await server()).adminCopyUrl(data.copy_id, data.which);
+  });
+
+// ---------- Papers and subjects (admin) ----------
+
+export const adminGetSubjects = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<{ ready: boolean; subjects: Subject[] }> => {
+    await assertAdmin(context.userId);
+    return (await extras()).listSubjects(true);
+  });
+
+export const adminSaveSubject = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        id: z.string().uuid().optional(),
+        paper: z.string().trim().min(1).max(80),
+        subject: z.string().trim().min(1).max(120),
+        position: z.number().int().min(0).max(9999),
+        active: z.boolean(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }): Promise<Subject> => {
+    await assertAdmin(context.userId);
+    return (await extras()).saveSubject(data);
+  });
+
+export const adminDeleteSubject = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    await (await extras()).deleteSubject(data.id);
+    return { ok: true };
   });

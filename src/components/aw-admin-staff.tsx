@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { adminGetStaff, adminMarkPaid, adminSaveStaff } from "@/lib/aw-staff.functions";
 import type { StaffAdminRow, StaffRole } from "@/lib/aw-staff.server";
+import { RatingText } from "@/components/aw-copy-chat";
 
 const rupees = (paise: number) =>
   `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -87,6 +88,7 @@ export function StaffSection() {
                 <th className="p-2">Pay per copy</th>
                 <th className="p-2">Now / with mentor / done</th>
                 <th className="p-2">Late</th>
+                <th className="p-2">Rating</th>
                 <th className="p-2">Unpaid</th>
                 <th className="p-2">Paid</th>
                 <th className="p-2" />
@@ -163,6 +165,9 @@ function StaffRow({ s, onEdit }: { s: StaffAdminRow; onEdit: () => void }) {
         {s.work ? `${s.work.checking} / ${s.work.in_review} / ${s.work.done}` : "—"}
       </td>
       <td className={`p-2 ${s.work?.late ? "font-bold text-red-700" : ""}`}>{s.work?.late ?? 0}</td>
+      <td className="p-2 whitespace-nowrap text-xs">
+        {s.work ? <RatingText r={s.work.rating} /> : "—"}
+      </td>
       <td className="p-2 font-semibold">{rupees(s.unpaid_paise)}</td>
       <td className="p-2">{rupees(s.paid_paise)}</td>
       <td className="p-2 whitespace-nowrap">

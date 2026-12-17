@@ -72,6 +72,9 @@ async function prepare(userId: string, copyId: string) {
   if (!copy || copy.status === "draft" || !copy.answer_path) throw new Error("Copy not found");
   if (me.role !== "mentor" && copy.evaluator_id !== userId)
     throw new Error("Take this copy first.");
+  // A daily copy of the student's own questions (none posted) can hold several,
+  // so it's read like a full answer sheet.
+  if (copy.kind === "daily" && !copy.question_id) copy.kind = "paper";
 
   const [{ data: sub }, { data: q }] = await Promise.all([
     copy.subscription_id

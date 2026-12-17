@@ -44,6 +44,9 @@ async function prepare(userId: string, copyId: string) {
   if (error) throw new Error(error.message);
   const copy = data as CopyRow | null;
   if (!copy) throw new Error("Copy not found");
+  // A daily copy of the student's own questions (none posted) can hold several,
+  // so it's read like a full answer sheet.
+  if (copy.kind === "daily" && !copy.question_id) copy.kind = "paper";
 
   const [{ data: sub }, { data: q }] = await Promise.all([
     copy.subscription_id

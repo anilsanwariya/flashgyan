@@ -56,11 +56,17 @@ export function isPdfFile(file: File) {
   return file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 }
 
-// The copy's PDF from the student's files, in the order given.
-export async function buildCopyPdf(files: File[], code: string): Promise<Uint8Array> {
+// The copy's PDF from the student's files, in the order given, with how many
+// pages each file became.
+export async function buildCopyPdf(
+  files: File[],
+  code: string,
+): Promise<{ bytes: Uint8Array; filePages: number[] }> {
   if (!files.length) throw new Error("Add photos or a PDF of your answer.");
   const out = await PDFDocument.create();
+  const filePages: number[] = [];
   for (const file of files) {
+    const before = out.getPageCount();
     if (isPdfFile(file)) {
       const src = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), {
         ignoreEncryption: true,
@@ -75,6 +81,7 @@ export async function buildCopyPdf(files: File[], code: string): Promise<Uint8Ar
       const page = out.addPage([A4_WIDTH, height]);
       page.drawImage(jpg, { x: 0, y: 0, width: A4_WIDTH, height });
     }
+    filePages.push(out.getPageCount() - before);
     if (out.getPageCount() > MAX_COPY_PAGES) {
       throw new Error(`A copy can have at most ${MAX_COPY_PAGES} pages.`);
     }
@@ -85,7 +92,7 @@ export async function buildCopyPdf(files: File[], code: string): Promise<Uint8Ar
   if (bytes.byteLength > MAX_COPY_BYTES) {
     throw new Error("The copy is over 25 MB. Send fewer or smaller photos.");
   }
-  return bytes;
+  return { bytes, filePages };
 }
 
 // The copy's PDF on the server, from pages sent through the Telegram bot

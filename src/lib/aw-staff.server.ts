@@ -15,6 +15,15 @@ import type { Audit } from "@/lib/aw-audit";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { studentNames, findStudent } from "@/lib/aw-plans.server";
 import {
+  NO_EXTRAS,
+  copyExtras,
+  ratingsByEvaluator,
+  recentRatings,
+  type CopyExtras,
+  type RecentRating,
+} from "@/lib/aw-copy-extras.server";
+import type { RatingSummary } from "@/lib/aw-copy-rules";
+import {
   COPY_COLS,
   checkUploadedPdf,
   logEvent,
@@ -72,22 +81,23 @@ export type StaffCopy = Copy & {
 
 export const STAFF_COPY_COLS = `${COPY_COLS}, evaluator_id, locked_until, taken_at, reviewer_id, review_note, sent_back`;
 
-export type CopyCard = StaffCopy & {
-  student: string;
-  question_title: string | null;
-  question_marks: number | null;
-  evaluator: string | null;
-  late: boolean;
-  // The AI pre-check, if one was run and kept, and whether one can be run
-  // (on a plan that includes it).
-  ai_precheck: Precheck | null;
-  precheck_on: boolean;
-  // The AI audit of the checking, and whether the plan includes it.
-  ai_audit: Audit | null;
-  audit_on: boolean;
-  // A daily question's model answer, to check against.
-  model: ModelView | null;
-};
+export type CopyCard = StaffCopy &
+  CopyExtras & {
+    student: string;
+    question_title: string | null;
+    question_marks: number | null;
+    evaluator: string | null;
+    late: boolean;
+    // The AI pre-check, if one was run and kept, and whether one can be run
+    // (on a plan that includes it).
+    ai_precheck: Precheck | null;
+    precheck_on: boolean;
+    // The AI audit of the checking, and whether the plan includes it.
+    ai_audit: Audit | null;
+    audit_on: boolean;
+    // A daily question's model answer, to check against.
+    model: ModelView | null;
+  };
 
 export async function staffRow(userId: string): Promise<Staff | null> {
   const { data, error } = await db
@@ -128,22 +138,25 @@ export async function cards(copies: StaffCopy[]): Promise<CopyCard[]> {
     ]),
   ];
   const ids = copies.map((c) => c.id);
-  const [names, titles, marks, staffNames, prechecks, audits, plans, models] = await Promise.all([
-    studentNames(people),
-    questionTitles(qIds),
-    questionMarks(qIds),
-    staffNameMap(),
-    storedAi<Precheck>(ids, "ai_precheck"),
-    storedAi<Audit>(ids, "ai_audit"),
-    planAiOptions(copies.map((c) => c.subscription_id).filter(Boolean) as string[]),
-    modelsFor(qIds).catch(() => null),
-  ]);
+  const [names, titles, marks, staffNames, prechecks, audits, plans, models, extras] =
+    await Promise.all([
+      studentNames(people),
+      questionTitles(qIds),
+      questionMarks(qIds),
+      staffNameMap(),
+      storedAi<Precheck>(ids, "ai_precheck"),
+      storedAi<Audit>(ids, "ai_audit"),
+      planAiOptions(copies.map((c) => c.subscription_id).filter(Boolean) as string[]),
+      modelsFor(qIds).catch(() => null),
+      copyExtras(ids),
+    ]);
   const views = new Map<string, ModelView>();
   for (const [id, m] of models ?? []) views.set(id, await modelView(m));
   return copies.map((c) => {
     const plan = plans.get(c.subscription_id ?? "");
     return {
       ...c,
+      ...(extras.get(c.id) ?? NO_EXTRAS),
       student: names.get(c.user_id) ?? c.user_id.slice(0, 8),
       question_title: c.question_id ? (titles.get(c.question_id) ?? null) : null,
       question_marks: c.question_id ? (marks.get(c.question_id) ?? null) : null,
@@ -200,7 +213,7 @@ async function storedAi<T>(
   return out;
 }
 
-async function staffNameMap() {
+export async function staffNameMap() {
   const { data } = await db.from("aw_staff").select("user_id, name");
   return new Map(
     ((data ?? []) as { user_id: string; name: string }[]).map((s) => [s.user_id, s.name]),
@@ -230,7 +243,11 @@ export type TeamMember = {
   done: number;
   done_week: number;
   late: number;
+  // Students' stars for the copies they checked.
+  rating: RatingSummary;
 };
+
+export type TeamRating = RecentRating & { evaluator: string | null; student: string };
 
 export type StaffDesk = {
   ready: boolean;
@@ -241,7 +258,11 @@ export type StaffDesk = {
   // Mentors: copies waiting for approval, and the team's work.
   review: CopyCard[];
   team: TeamMember[];
+  // Mentors: the latest ratings, with comments.
+  ratings: TeamRating[];
   earned: { unpaid_paise: number; paid_paise: number; copies: number };
+  // The staff member's own average from students' ratings.
+  my_rating: RatingSummary;
 };
 
 const EMPTY_DESK: StaffDesk = {
@@ -252,7 +273,9 @@ const EMPTY_DESK: StaffDesk = {
   mine: [],
   review: [],
   team: [],
+  ratings: [],
   earned: { unpaid_paise: 0, paid_paise: 0, copies: 0 },
+  my_rating: { average: null, count: 0 },
 };
 
 export async function staffDesk(userId: string): Promise<StaffDesk> {
@@ -266,7 +289,7 @@ export async function staffDesk(userId: string): Promise<StaffDesk> {
   if (!me || !me.active) return { ...EMPTY_DESK, me };
 
   const nowIso = new Date().toISOString();
-  const [queueRes, mineRes, earnRes] = await Promise.all([
+  const [queueRes, mineRes, earnRes, ratings] = await Promise.all([
     db
       .from("aw_copies")
       .select(STAFF_COPY_COLS, { count: "exact" })
@@ -280,6 +303,7 @@ export async function staffDesk(userId: string): Promise<StaffDesk> {
       .in("status", ["checking", "review"])
       .order("taken_at"),
     db.from("aw_earnings").select("amount_paise, paid_at").eq("staff_id", userId),
+    ratingsByEvaluator(),
   ]);
   if (queueRes.error) fail(queueRes.error);
   if (mineRes.error) fail(mineRes.error);
@@ -298,6 +322,8 @@ export async function staffDesk(userId: string): Promise<StaffDesk> {
     mine: await cards(mineCopies),
     review: [],
     team: [],
+    ratings: [],
+    my_rating: ratings.get(userId) ?? { average: null, count: 0 },
     earned: {
       unpaid_paise: earnings.filter((e) => !e.paid_at).reduce((n, e) => n + e.amount_paise, 0),
       paid_paise: earnings.filter((e) => e.paid_at).reduce((n, e) => n + e.amount_paise, 0),
@@ -313,13 +339,15 @@ export async function staffDesk(userId: string): Promise<StaffDesk> {
       .limit(100);
     if (error) fail(error);
     desk.review = await cards((data ?? []) as StaffCopy[]);
-    desk.team = await teamWork();
+    desk.team = await teamWork(ratings);
+    desk.ratings = await teamRatings();
   }
   return desk;
 }
 
 // Each staff member's current, waiting and finished copies.
-export async function teamWork(): Promise<TeamMember[]> {
+export async function teamWork(given?: Map<string, RatingSummary>): Promise<TeamMember[]> {
+  const ratings = given ?? (await ratingsByEvaluator());
   const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const [staffRes, copiesRes] = await Promise.all([
     db.from("aw_staff").select(STAFF_COLS).order("name"),
@@ -358,8 +386,24 @@ export async function teamWork(): Promise<TeamMember[]> {
       done: done.length,
       done_week: done.filter((r) => r.checked_at && r.checked_at >= weekAgo).length,
       late: [...checking, ...inReview].filter((r) => isLate(r.submitted_at, now)).length,
+      rating: ratings.get(s.user_id) ?? { average: null, count: 0 },
     };
   });
+}
+
+// The latest ratings with who checked and who rated.
+export async function teamRatings(): Promise<TeamRating[]> {
+  const rows = await recentRatings();
+  if (!rows.length) return [];
+  const [staff, names] = await Promise.all([
+    staffNameMap(),
+    studentNames([...new Set(rows.map((r) => r.user_id))]),
+  ]);
+  return rows.map((r) => ({
+    ...r,
+    evaluator: r.evaluator_id ? (staff.get(r.evaluator_id) ?? null) : null,
+    student: names.get(r.user_id) ?? r.user_id.slice(0, 8),
+  }));
 }
 
 // Takes a copy from the queue for LOCK_HOURS.
@@ -593,9 +637,14 @@ async function approve(userId: string, copy: StaffCopy, note: string): Promise<S
 
   if (approved.evaluator_id) {
     const checker = await staffRow(approved.evaluator_id);
+    // A daily copy pays the daily rate for each question in it.
+    const questions =
+      approved.kind === "daily"
+        ? ((await copyExtras([approved.id])).get(approved.id)?.question_count ?? 1)
+        : 1;
     const amount = checker
       ? approved.kind === "daily"
-        ? checker.rate_daily_paise
+        ? checker.rate_daily_paise * questions
         : checker.rate_paper_paise
       : 0;
     // One payment per copy, even if it's approved twice.
