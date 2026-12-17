@@ -762,3 +762,22 @@ it lists, and the question paper lets the AI mark against what was actually aske
 **Consequence:** no migration; the existing `ai_precheck` column holds both shapes. Series
 made before this have the pre-check off until an admin switches it on, and as with plans,
 the switch applies to new purchases.
+
+## ADR-040: Daily model answers open after sending or when the day ends (17 December 2026)
+
+**Decision:** Each daily question can have a model answer, typed and/or a photo or PDF,
+added in the question form. A student sees it under the question as soon as they've sent
+their answer, and every question of their plans from the last 30 days appears in a "Model
+answers" list once its day (India time) has ended, whether they answered it or not.
+Evaluators and mentors see it on the daily copy they're checking. The columns are read
+with their own query, apart from the question's, so every page works before the
+migration: there are just no model answers, and the form asks for the migration.
+
+**Reason:** comparing with a model answer straight after writing is when it teaches most,
+and holding it until then (or the day's end) keeps it from being copied into that day's
+answers. Answers expire daily, so a student who missed a day still learns from it.
+Showing it to evaluators makes checking more consistent across them.
+
+**Consequence:** migration `20261231170000_answer_writing_model_answers.sql` (after the
+test series migration; safe to re-run) adds `model_answer`, `model_path` and `model_type`
+to `aw_questions`.

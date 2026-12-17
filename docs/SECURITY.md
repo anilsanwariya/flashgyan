@@ -131,6 +131,17 @@ function must check the role** (checked for every function on 14 December 2026).
   and never shown to the student or the evaluator. It is advice: approving or sending
   back stays the mentor's decision.
 
+### Model answers
+
+- Model answers live on `aw_questions` (service role only) and their files in the private
+  `aw-copies` bucket under `questions/`. A student gets one, as text and a signed link,
+  only for a question of their plans that they have sent an answer to or whose day (India
+  time) has ended, so it can't help anyone still writing that day's answer. Checking staff
+  see it on the daily copies they can see; admins see all.
+- Saving one is an admin server function (`requireAdminMfa`) that accepts only
+  `questions/<uuid>.<ext>` paths from the admin-only signed upload link, and removes a file
+  it replaces; deleting a question removes its model answer file too.
+
 ### Test series
 
 - `aw_series` and `aw_tests` are service role only. A test's question paper is handed out

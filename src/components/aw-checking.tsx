@@ -31,6 +31,7 @@ import {
 import type { CopyCard, StaffDesk } from "@/lib/aw-staff.server";
 import { MentorCallsTab } from "@/components/aw-mentor-calls";
 import { PrecheckPanel, PrecheckResult } from "@/components/aw-precheck-panel";
+import { ModelAnswer } from "@/components/aw-model-answer";
 import { AuditPanel } from "@/components/aw-audit-panel";
 import { LOCK_HOURS, MAX_HELD, matchCheckedFiles } from "@/lib/aw-copies";
 
@@ -448,6 +449,7 @@ function CheckCard({ c, mentor }: { c: CopyCard; mentor: boolean }) {
         canRun={c.precheck_on}
         sheet={c.kind !== "daily"}
       />
+      {c.model && <ModelAnswer m={c.model} />}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -644,6 +646,7 @@ function ApprovalCard({ c }: { c: CopyCard }) {
         )}
       </p>
       {c.ai_precheck && <PrecheckResult p={c.ai_precheck} compact />}
+      {c.model && <ModelAnswer m={c.model} />}
       <AuditPanel copyId={c.id} initial={c.ai_audit} canRun={c.audit_on} />
       {c.feedback && (
         <p className="whitespace-pre-wrap rounded-xl bg-muted/60 p-2 text-sm">{c.feedback}</p>

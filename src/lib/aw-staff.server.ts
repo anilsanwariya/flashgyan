@@ -10,6 +10,7 @@
 // second approval.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Precheck } from "@/lib/aw-precheck.server";
+import { modelsFor, modelView, type ModelView } from "@/lib/aw-model.server";
 import type { Audit } from "@/lib/aw-audit";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { studentNames, findStudent } from "@/lib/aw-plans.server";
@@ -83,6 +84,8 @@ export type CopyCard = StaffCopy & {
   // The AI audit of the checking, and whether the plan includes it.
   ai_audit: Audit | null;
   audit_on: boolean;
+  // A daily question's model answer, to check against.
+  model: ModelView | null;
 };
 
 export async function staffRow(userId: string): Promise<Staff | null> {
@@ -124,7 +127,7 @@ async function cards(copies: StaffCopy[]): Promise<CopyCard[]> {
     ]),
   ];
   const ids = copies.map((c) => c.id);
-  const [names, titles, marks, staffNames, prechecks, audits, plans] = await Promise.all([
+  const [names, titles, marks, staffNames, prechecks, audits, plans, models] = await Promise.all([
     studentNames(people),
     questionTitles(qIds),
     questionMarks(qIds),
@@ -132,7 +135,10 @@ async function cards(copies: StaffCopy[]): Promise<CopyCard[]> {
     storedAi<Precheck>(ids, "ai_precheck"),
     storedAi<Audit>(ids, "ai_audit"),
     planAiOptions(copies.map((c) => c.subscription_id).filter(Boolean) as string[]),
+    modelsFor(qIds).catch(() => null),
   ]);
+  const views = new Map<string, ModelView>();
+  for (const [id, m] of models ?? []) views.set(id, await modelView(m));
   return copies.map((c) => {
     const plan = plans.get(c.subscription_id ?? "");
     return {
@@ -148,6 +154,7 @@ async function cards(copies: StaffCopy[]): Promise<CopyCard[]> {
       precheck_on: Boolean(plan?.ai_precheck),
       ai_audit: audits.get(c.id) ?? null,
       audit_on: Boolean(plan?.ai_audit),
+      model: c.question_id ? (views.get(c.question_id) ?? null) : null,
     };
   });
 }

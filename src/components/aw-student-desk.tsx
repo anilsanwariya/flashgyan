@@ -7,7 +7,10 @@ import { ArrowDown, ArrowUp, FileText, Loader2, Paperclip, Send, X } from "lucid
 import { supabase } from "@/integrations/supabase/client";
 import { getMyCopyUrl, getStudentDesk, startCopy, submitCopy } from "@/lib/aw-copies.functions";
 import { COPY_STATUS_TEXT, MAX_COPY_PAGES } from "@/lib/aw-copies";
+import { getMyModelAnswers } from "@/lib/aw-model.functions";
+import type { StudentModel } from "@/lib/aw-model.server";
 import { ProgressPanel } from "@/components/aw-progress";
+import { ModelAnswer } from "@/components/aw-model-answer";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 const dayText = (iso: string) =>
@@ -15,6 +18,12 @@ const dayText = (iso: string) =>
     weekday: "long",
     day: "numeric",
     month: "long",
+  });
+const shortDay = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
   });
 
 type Target =
@@ -24,6 +33,7 @@ type Target =
 
 export function AnswerDesk() {
   const desk = useQuery({ queryKey: ["aw-desk"], queryFn: () => getStudentDesk() });
+  const models = useQuery({ queryKey: ["aw-models"], queryFn: () => getMyModelAnswers() });
   const [paperTitle, setPaperTitle] = useState("");
   const [open, setOpen] = useState<string | null>(null);
 
@@ -37,6 +47,10 @@ export function AnswerDesk() {
       </p>
     );
   }
+
+  const modelOf = new Map((models.data?.models ?? []).map((m) => [m.question_id, m.model]));
+  const todayIds = new Set(d.questions.map((q) => q.id));
+  const past = (models.data?.models ?? []).filter((m) => !todayIds.has(m.question_id));
 
   return (
     <div className="space-y-6">
@@ -87,6 +101,11 @@ export function AnswerDesk() {
                         </span>
                       )}
                     </div>
+                    {sent && modelOf.has(q.id) && (
+                      <div className="mt-3">
+                        <ModelAnswer m={modelOf.get(q.id)!} />
+                      </div>
+                    )}
                     {!sent &&
                       (open === q.id ? (
                         <Uploader
@@ -145,6 +164,7 @@ export function AnswerDesk() {
         </section>
       )}
 
+      <PastModels models={past} />
       <ProgressPanel copies={d.copies} />
       <MyCopies copies={d.copies} />
     </div>
@@ -188,6 +208,7 @@ export function Uploader({ target, onDone }: { target: Target; onDone: () => voi
       await submitCopy({ data: { copy_id: started.copy_id } });
       toast.success(`Sent as ${started.code}. You'll be told when it's checked.`);
       await qc.invalidateQueries({ queryKey: ["aw-desk"] });
+      await qc.invalidateQueries({ queryKey: ["aw-models"] });
       await qc.invalidateQueries({ queryKey: ["aw-mine"] });
       await qc.invalidateQueries({ queryKey: ["aw-series-mine"] });
       onDone();
@@ -270,6 +291,46 @@ export function Uploader({ target, onDone }: { target: Target; onDone: () => voi
         </button>
       </div>
     </div>
+  );
+}
+
+// Model answers to earlier days' questions (the last 30 days), newest first.
+function PastModels({ models }: { models: StudentModel[] }) {
+  const [all, setAll] = useState(false);
+  if (!models.length) return null;
+  const shown = all ? models : models.slice(0, 5);
+  return (
+    <section>
+      <h3 className="font-extrabold">Model answers</h3>
+      <p className="mt-1 text-sm text-muted-foreground">
+        For earlier days' questions, whether you answered them or not. Compare with your copy.
+      </p>
+      <ul className="mt-2 space-y-2">
+        {shown.map((m) => (
+          <li
+            key={m.question_id}
+            className="space-y-2 rounded-2xl border border-border/60 bg-white/70 p-3 dark:bg-black/20"
+          >
+            <div className="text-xs font-bold uppercase tracking-wider text-teal-700">
+              {shortDay(m.day)} · {m.marks} marks
+              {m.copy_code ? ` · you sent ${m.copy_code}` : " · not answered"}
+            </div>
+            {m.title && <p className="font-semibold">{m.title}</p>}
+            {m.body && <p className="line-clamp-3 whitespace-pre-wrap text-sm">{m.body}</p>}
+            <ModelAnswer m={m.model} />
+          </li>
+        ))}
+      </ul>
+      {models.length > 5 && (
+        <button
+          type="button"
+          onClick={() => setAll((a) => !a)}
+          className="mt-2 text-sm font-semibold text-teal-700"
+        >
+          {all ? "Show fewer" : `Show all ${models.length}`}
+        </button>
+      )}
+    </section>
   );
 }
 
