@@ -19,6 +19,7 @@ import { getMyCopyUrl } from "@/lib/aw-copies.functions";
 import { COPY_STATUS_TEXT } from "@/lib/aw-copies";
 import { istText } from "@/lib/aw-series";
 import { BuyButton } from "@/components/aw-checkout";
+import { ReevalBox } from "@/components/aw-reeval";
 import { Uploader } from "@/components/aw-student-desk";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
@@ -242,7 +243,12 @@ function TestRow({ t }: { t: MyTest }) {
 
       {t.copy ? (
         t.copy.status === "checked" && t.copy.marks !== null ? (
-          <Results t={t} />
+          <>
+            <Results t={t} />
+            <div className="mt-2 flex flex-wrap">
+              <ReevalBox copyId={t.copy.id} code={t.copy.code} />
+            </div>
+          </>
         ) : (
           <p className="mt-3 text-sm text-muted-foreground">
             <span className="font-mono text-xs font-bold text-foreground">{t.copy.code}</span> ·{" "}

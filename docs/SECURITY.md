@@ -98,6 +98,13 @@ function must check the role** (checked for every function on 14 December 2026).
   day's answer count, one copy per question, and one paper credit spent per full answer
   sheet (a unique row per copy; a race that overspends gives the credit back).
 
+- Re-evaluation requests are in `aw_reevals` (service role only). A student asks only for
+  their own checked copy (the server checks the owner, the 7-day window and once per copy,
+  with a unique copy id); only active mentors list and answer them. A new checked PDF must
+  be uploaded under that copy's code, and the earlier file's path is kept on the request.
+  Answering is once only (a conditional update from open), so two mentors can't both
+  change the marks.
+
 ### Checking staff
 
 - Evaluators and mentors are rows in `aw_staff` (service role only), added by an admin.

@@ -1,5 +1,6 @@
 // The student's answer writing desk: today's questions, sending an answer or a
 // full answer sheet, and their copies.
+import { ReevalBox } from "@/components/aw-reeval";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -380,6 +381,7 @@ function MyCopies({ copies }: { copies: Awaited<ReturnType<typeof getStudentDesk
                 {c.feedback}
               </p>
             )}
+            {c.status === "checked" && <ReevalBox copyId={c.id} code={c.code} />}
           </li>
         ))}
       </ul>
