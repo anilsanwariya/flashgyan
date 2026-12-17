@@ -10,6 +10,7 @@ import { getMyCopyUrl, getStudentDesk, startCopy, submitCopy } from "@/lib/aw-co
 import { COPY_STATUS_TEXT, MAX_COPY_PAGES } from "@/lib/aw-copies";
 import { MAX_QUESTIONS_PER_FILE, WHOLE_PAPER, chatOpen } from "@/lib/aw-copy-rules";
 import { ChatBox, RatingBox } from "@/components/aw-copy-chat";
+import { RemindersSwitch } from "@/components/aw-reminders";
 import { getMyModelAnswers } from "@/lib/aw-model.functions";
 import type { StudentModel } from "@/lib/aw-model.server";
 import { ProgressPanel } from "@/components/aw-progress";
@@ -205,6 +206,7 @@ export function AnswerDesk() {
         </section>
       )}
 
+      <RemindersSwitch />
       <PastModels models={past} />
       <ProgressPanel copies={d.copies} subjects={d.subjects} />
       <MyCopies copies={d.copies} extras={d.extras_ready} />

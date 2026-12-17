@@ -30,9 +30,12 @@ import {
   optionData,
   parseOptionData,
   pickCopyFile,
+  remindersCommand,
+  remindersReply,
   signAwBot,
   type AwBotFile,
   type AwBotOption,
+  type AwBotReminders,
   type AwBotSent,
   type AwBotTarget,
   type AwBotTargets,
@@ -1278,6 +1281,22 @@ async function saveCopySession(row: Omit<CopySession, "updated_at">) {
 const ASK_PAGES = (label: string) =>
   `📝 <b>${esc(label)}</b>\n\nSend clear photos of your pages in order (one page per photo, up to ${COPY_MAX_FILES}), or one PDF. Then tap ✅ Send.\n\n` +
   `अपने पन्नों की साफ़ फ़ोटो क्रम से भेजें (या एक PDF), फिर ✅ Send दबाएँ।`;
+
+// Answer writing reminders: the website keeps each student's choice.
+async function answerReminders(chat_id: number, on: boolean | null) {
+  try {
+    const r = await awSite<AwBotReminders>({ chat_id, action: "reminders", ...(on === null ? {} : { on }) });
+    await tg("sendMessage", { chat_id, text: remindersReply(r, on !== null), reply_markup: SITE_BUTTON });
+    await logEvent(chat_id, "reminders", on === null ? "show" : on ? "on" : "off");
+  } catch (e) {
+    console.error("reminders", e);
+    await tg("sendMessage", {
+      chat_id,
+      text: "Reminders can't be changed right now. You can change them on the website.",
+      reply_markup: SITE_BUTTON,
+    });
+  }
+}
 
 async function startAnswerCopy(chat_id: number) {
   let t: AwBotTargets;
@@ -2537,6 +2556,13 @@ async function handleText(message: any) {
       await saveEdit(chat_id, editing, text);
       return;
     }
+  }
+
+  // Answer writing reminders: /reminders shows them, /reminders on|off changes them.
+  const reminders = isGroup ? undefined : remindersCommand(text);
+  if (reminders !== undefined) {
+    await answerReminders(chat_id, reminders);
+    return;
   }
 
   // Answer copies for checking: /copy, then the open copy's text (a full sheet's name).

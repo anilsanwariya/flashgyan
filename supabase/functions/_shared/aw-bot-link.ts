@@ -26,7 +26,39 @@ export type AwBotFile = {
 export type AwBotRequest = { at: number; chat_id: number } & (
   | { action: "targets" }
   | { action: "send"; target: AwBotTarget; files: AwBotFile[] }
+  // Reminders on Telegram: read, or turn on or off.
+  | { action: "reminders"; on?: boolean }
 );
+
+export type AwBotReminders = { linked: false } | { linked: true; ready: boolean; on: boolean };
+
+// "/reminders", "/reminders off", "/reminders@bot on": true or false for on or
+// off, null to show the current choice, undefined when it isn't the command.
+export function remindersCommand(text: string): boolean | null | undefined {
+  const m = /^\/reminders(?:@\S+)?(?:\s+(\S+))?\s*$/i.exec(text.trim());
+  if (!m) return undefined;
+  const arg = (m[1] ?? "").toLowerCase();
+  if (!arg) return null;
+  if (["on", "start", "yes", "chalu"].includes(arg)) return true;
+  if (["off", "stop", "no", "band"].includes(arg)) return false;
+  return null;
+}
+
+// The bot's reply about reminders.
+export function remindersReply(r: AwBotReminders, changed: boolean): string {
+  if (!r.linked)
+    return "Reminders are for students with an answer writing plan. Connect this Telegram to your FlashGyan account first: sign in on the website and tap Connect Telegram on your account page.";
+  if (!r.ready) return "Reminders aren't available yet. Please check again later.";
+  const about =
+    "a morning note with today's questions, an evening nudge if you haven't sent an answer, a reminder before a test closes, and one before your plan ends with checks or calls unused";
+  if (r.on)
+    return `${changed ? "✅ Reminders are on." : "🔔 Reminders are on."} You'll get ${about}.
+
+Turn them off: /reminders off`;
+  return `${changed ? "🔕 Reminders are off." : "🔕 Reminders are off."} You won't get answer writing reminders here.
+
+Turn them on: /reminders on`;
+}
 
 // One choice on the bot's "what is this copy for?" menu.
 export type AwBotOption = {

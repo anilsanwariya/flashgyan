@@ -113,6 +113,10 @@ function must check the role** (checked for every function on 14 December 2026).
   until 14 days after checking, capped at 200 messages of 2,000 characters. A student
   rates only their own checked copy within 7 days; the rating keeps the evaluator at that
   time. Evaluators see only their own average; mentors and the admin see each rating.
+- Reminder records (`aw_reminders`) and choices (`aw_reminder_prefs`) are service role only.
+  A student changes only their own choice (signed in, or from the bot through the signed
+  `/api/aw/telegram` call for the account linked to that chat). Reminders go only to the
+  Telegram linked to the account, and contain no marks or names.
 - A student's progress is shown to staff only from a copy they can see in full (the
   evaluator holding it, or a mentor) and to the admin (role with MFA); marks of copies not
   yet approved are left out.
