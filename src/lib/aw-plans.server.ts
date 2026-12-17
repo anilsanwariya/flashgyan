@@ -12,6 +12,7 @@ import {
 } from "@/lib/razorpay";
 import { isPlaceholderEmail } from "../../supabase/functions/_shared/tg-link.ts";
 import { afterPaid, quoteCoupon, salesExtras, countCouponUse } from "@/lib/aw-invoice.server";
+import { isRunning, isUpcoming, renewalStart } from "@/lib/aw-renewal";
 
 // The aw_ tables aren't in the generated types until Lovable regenerates them.
 const db = supabaseAdmin as unknown as SupabaseClient;
@@ -56,6 +57,8 @@ export type MyAnswerWriting = {
   ready: boolean;
   // Active plans now, newest first.
   active: Subscription[];
+  // Plans bought to start when a running one ends (renewals), soonest first.
+  upcoming: Subscription[];
   // Everything bought, for the history list.
   history: Subscription[];
   // Answers a day across active plans; unused ones expire at midnight (IST).
@@ -132,6 +135,7 @@ export async function plansOnSale(): Promise<{ ready: boolean; plans: Plan[]; pa
 export async function myAnswerWriting(userId: string): Promise<MyAnswerWriting> {
   const empty = {
     active: [],
+    upcoming: [],
     history: [],
     daily_answers: 0,
     paper_credits: 0,
@@ -150,7 +154,11 @@ export async function myAnswerWriting(userId: string): Promise<MyAnswerWriting> 
     throw new Error(error.message);
   }
   const history = ((data ?? []) as Subscription[]).map(withLiveStatus);
-  const active = history.filter((s) => s.status === "active");
+  const now = new Date();
+  const active = history.filter((s) => isRunning(s, now));
+  const upcoming = history
+    .filter((s) => isUpcoming(s, now))
+    .sort((a, b) => Date.parse(a.starts_at!) - Date.parse(b.starts_at!));
   const [balances, series] = await Promise.all([
     creditBalances(
       userId,
@@ -161,6 +169,7 @@ export async function myAnswerWriting(userId: string): Promise<MyAnswerWriting> 
   return {
     ready: true,
     active,
+    upcoming,
     history,
     daily_answers: active.reduce((n, s) => n + (s.plan.daily_answers ?? 0), 0),
     paper_credits: balances.paper,
@@ -297,6 +306,52 @@ export async function createOrder(
   };
 }
 
+// When a plan bought now starts and ends: at once, or, when the student
+// already has this plan running or queued, from the end of the last of them
+// (a renewal). Test series start at once. paid_at is when it was bought.
+async function activeTimes(userId: string, p: Plan, now = new Date()) {
+  let starts = now;
+  if (!(await seriesPlanIds()).has(p.id)) {
+    const { data, error } = await db
+      .from("aw_subscriptions")
+      .select("ends_at")
+      .eq("user_id", userId)
+      .eq("plan_id", p.id)
+      .eq("status", "active")
+      .gt("ends_at", now.toISOString())
+      .order("ends_at", { ascending: false })
+      .limit(1);
+    if (error) fail(error);
+    starts = renewalStart(now, (data?.[0] as { ends_at: string } | undefined)?.ends_at);
+  }
+  return {
+    starts_at: starts.toISOString(),
+    ends_at: new Date(starts.getTime() + p.validity_days * 86_400_000).toISOString(),
+    paid_at: now.toISOString(),
+  };
+}
+
+// Writes an active plan with its times. Before the renewal migration adds
+// paid_at, a plan always starts when it's bought (a queued start would date
+// its invoice in the future).
+async function withTimes<T>(
+  userId: string,
+  p: Plan,
+  write: (times: {
+    starts_at: string;
+    ends_at: string;
+    paid_at?: string;
+  }) => PromiseLike<{ data: T | null; error: { message: string } | null }>,
+): Promise<{ data: T | null; error: { message: string } | null }> {
+  const res = await write(await activeTimes(userId, p));
+  if (!res.error || !/paid_at/i.test(res.error.message)) return res;
+  const now = new Date();
+  return write({
+    starts_at: now.toISOString(),
+    ends_at: new Date(now.getTime() + p.validity_days * 86_400_000).toISOString(),
+  });
+}
+
 // A plan made free by a coupon: the coupon's use is claimed within its limit
 // first, then the plan starts now.
 async function startFree(
@@ -306,22 +361,22 @@ async function startFree(
   couponFields: Record<string, unknown>,
 ): Promise<FreeOrder> {
   if (!(await countCouponUse(couponId, true))) throw new Error("This coupon has been used up.");
-  const starts = new Date();
-  const { data: sub, error } = await db
-    .from("aw_subscriptions")
-    .insert({
-      user_id: userId,
-      plan_id: p.id,
-      plan: p,
-      amount_paise: 0,
-      source: "coupon",
-      status: "active",
-      starts_at: starts.toISOString(),
-      ends_at: new Date(starts.getTime() + p.validity_days * 86_400_000).toISOString(),
-      ...couponFields,
-    })
-    .select(SUB_COLS)
-    .single();
+  const { data: sub, error } = await withTimes(userId, p, (times) =>
+    db
+      .from("aw_subscriptions")
+      .insert({
+        user_id: userId,
+        plan_id: p.id,
+        plan: p,
+        amount_paise: 0,
+        source: "coupon",
+        status: "active",
+        ...times,
+        ...couponFields,
+      })
+      .select(SUB_COLS)
+      .single(),
+  );
   if (error || !sub) fail(error);
   await grantCredits(sub as Subscription);
   return { free: true, plan_name: p.name };
@@ -345,21 +400,20 @@ async function activate(
   if (amount !== undefined && amount !== sub.amount_paise) throw new Error("Amount doesn't match");
   if (sub.status !== "pending") return withLiveStatus(sub);
 
-  const starts = new Date();
-  const ends = new Date(starts.getTime() + sub.plan.validity_days * 86_400_000);
-  const { data: updated, error: upError } = await db
-    .from("aw_subscriptions")
-    .update({
-      status: "active",
-      razorpay_payment_id: paymentId,
-      starts_at: starts.toISOString(),
-      ends_at: ends.toISOString(),
-      updated_at: starts.toISOString(),
-    })
-    .eq("id", sub.id)
-    .eq("status", "pending")
-    .select(SUB_COLS)
-    .maybeSingle();
+  const { data: updated, error: upError } = await withTimes(sub.user_id, sub.plan, (times) =>
+    db
+      .from("aw_subscriptions")
+      .update({
+        status: "active",
+        razorpay_payment_id: paymentId,
+        ...times,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", sub.id)
+      .eq("status", "pending")
+      .select(SUB_COLS)
+      .maybeSingle(),
+  );
   if (upError) fail(upError);
   if (!updated) return withLiveStatus(sub); // the other path got there first
   await grantCredits(updated as Subscription);
@@ -594,22 +648,22 @@ export async function grantPlan(input: { student: string; plan_id: string; note:
   if (error) fail(error);
   if (!plan) throw new Error("Plan not found");
   const p = plan as Plan;
-  const starts = new Date();
-  const { data: sub, error: e } = await db
-    .from("aw_subscriptions")
-    .insert({
-      user_id: student.user_id,
-      plan_id: p.id,
-      plan: p,
-      amount_paise: 0,
-      source: "admin",
-      note: input.note.trim(),
-      status: "active",
-      starts_at: starts.toISOString(),
-      ends_at: new Date(starts.getTime() + p.validity_days * 86_400_000).toISOString(),
-    })
-    .select(SUB_COLS)
-    .single();
+  const { data: sub, error: e } = await withTimes(student.user_id, p, (times) =>
+    db
+      .from("aw_subscriptions")
+      .insert({
+        user_id: student.user_id,
+        plan_id: p.id,
+        plan: p,
+        amount_paise: 0,
+        source: "admin",
+        note: input.note.trim(),
+        status: "active",
+        ...times,
+      })
+      .select(SUB_COLS)
+      .single(),
+  );
   if (e || !sub) fail(e);
   await grantCredits(sub as Subscription);
   return { student: student.label };

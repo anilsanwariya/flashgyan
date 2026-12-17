@@ -232,7 +232,27 @@ export type Purchase = {
   can_invoice: boolean;
 };
 
-const paidAt = (r: { starts_at: string | null; created_at: string }) => r.starts_at ?? r.created_at;
+// When each purchase was paid for (paid_at, from the renewal migration). A
+// renewal starts after the plan before it, so its start isn't its payment
+// date; before the migration every plan started when it was paid for.
+export async function paidTimes(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await db
+      .from("aw_subscriptions")
+      .select("id, paid_at")
+      .in("id", ids.slice(i, i + 150));
+    if (error) return out;
+    for (const r of (data ?? []) as { id: string; paid_at: string | null }[])
+      if (r.paid_at) out.set(r.id, r.paid_at);
+  }
+  return out;
+}
+
+const paidAt = (
+  r: { id: string; starts_at: string | null; created_at: string },
+  paid: Map<string, string>,
+) => paid.get(r.id) ?? r.starts_at ?? r.created_at;
 const invoiceable = (r: { source: string; status: string; amount_paise: number }) =>
   r.source === "razorpay" && r.status !== "pending" && r.amount_paise > 0;
 
@@ -250,12 +270,13 @@ export async function myPurchases(
     if (isMissing(error.message)) return { ready: false, invoices: false, purchases: [] };
     throw new Error(error.message);
   }
-  const settings = await invoiceSettings();
+  const rows = (data ?? []) as InvoiceRow[];
+  const [settings, paid] = await Promise.all([invoiceSettings(), paidTimes(rows.map((r) => r.id))]);
   const invoices = Boolean(settings && settingsComplete(settings));
   return {
     ready: true,
     invoices,
-    purchases: ((data ?? []) as InvoiceRow[]).map((r) => ({
+    purchases: rows.map((r) => ({
       id: r.id,
       plan_name: r.plan.name,
       status:
@@ -267,7 +288,7 @@ export async function myPurchases(
       list_price_paise: r.list_price_paise ?? r.amount_paise + r.discount_paise,
       discount_paise: r.discount_paise,
       coupon_code: r.coupon_code,
-      paid_at: paidAt(r),
+      paid_at: paidAt(r, paid),
       invoice_no: r.invoice_no,
       billing: r.billing ?? {},
       can_invoice: invoices && invoiceable(r),
@@ -345,9 +366,15 @@ export async function invoiceFile(
   if (!data) throw new Error("Purchase not found");
   const row = data as InvoiceRow;
   if (!invoiceable(row)) throw new Error("Only paid purchases have an invoice.");
-  const number = row.invoice_no ?? (await invoiceNumber(row.id, new Date(paidAt(row))));
+  const paid = await paidTimes([row.id]);
+  const number = row.invoice_no ?? (await invoiceNumber(row.id, new Date(paidAt(row, paid))));
   const [name, email] = await Promise.all([buyerLabel(row.user_id), buyerEmail(row.user_id)]);
-  const bytes = await invoicePdf(settings, { ...row, invoice_no: number }, name, email);
+  const bytes = await invoicePdf(
+    settings,
+    { ...row, invoice_no: number, paid_at: paidAt(row, paid) },
+    name,
+    email,
+  );
   return {
     filename: `Invoice-${number.replace(/\//g, "-")}.pdf`,
     base64: Buffer.from(bytes).toString("base64"),
@@ -413,7 +440,7 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
 
 export async function invoicePdf(
   s: InvoiceSettings,
-  row: InvoiceRow & { invoice_no: string },
+  row: InvoiceRow & { invoice_no: string; paid_at?: string },
   buyer: string,
   email: string | null,
 ): Promise<Uint8Array> {
@@ -454,7 +481,7 @@ export async function invoicePdf(
   ].filter(Boolean);
   const metaLines: [string, string][] = [
     ["Invoice no.", row.invoice_no],
-    ["Date", istDate(paidAt(row))],
+    ["Date", istDate(row.paid_at ?? row.starts_at ?? row.created_at)],
   ];
   let ys = y;
   for (const line of sellerLines) {

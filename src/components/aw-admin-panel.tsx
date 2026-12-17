@@ -19,6 +19,7 @@ import {
 import type { Plan, PlanInput, SubscriptionStatus } from "@/lib/aw-plans.server";
 import { CopiesSection, QuestionsSection } from "@/components/aw-admin-questions";
 import { StaffSection } from "@/components/aw-admin-staff";
+import { RenewalsPanel } from "@/components/aw-admin-renewals";
 import { CallsSection } from "@/components/aw-admin-calls";
 import { SeriesSection } from "@/components/aw-admin-series";
 import { CouponsSection } from "@/components/aw-admin-coupons";
@@ -368,12 +369,14 @@ function SalesSection({ plans }: { plans: Plan[] }) {
 
   return (
     <div className="space-y-5">
+      <RenewalsPanel />
       <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
         <h3 className="font-semibold">Give a plan</h3>
         <p className="text-sm text-muted-foreground">
-          For a sale made elsewhere, a free plan or a replacement. It starts today. The student
-          needs an account: an email they signed up with, or their Telegram @username or id once
-          they've opened Answer writing in Telegram.
+          For a sale made elsewhere, a free plan or a replacement. It starts today, or when the
+          student's current copy of the same plan ends. The student needs an account: an email they
+          signed up with, or their Telegram @username or id once they've opened Answer writing in
+          Telegram.
         </p>
         <div className="grid gap-3 md:grid-cols-3">
           <Input

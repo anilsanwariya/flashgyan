@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { seriesPlanIds } from "@/lib/aw-plans.server";
 import { teamWork, type TeamMember } from "@/lib/aw-staff.server";
 import { TURNAROUND_HOURS } from "@/lib/aw-copies";
+import { isRunning } from "@/lib/aw-renewal";
 import {
   dailyTotals,
   istMonthStart,
@@ -48,6 +49,7 @@ export type AwOverview = {
 };
 
 type SaleRow = {
+  id: string;
   user_id: string;
   plan_id: string;
   plan: { name: string } | null;
@@ -57,22 +59,30 @@ type SaleRow = {
   starts_at: string | null;
   ends_at: string | null;
   created_at: string;
+  paid_at?: string | null;
 };
 
 const paid = (s: SaleRow) =>
   s.source === "razorpay" && (s.status === "active" || s.status === "expired");
 
 async function salesPart(now: Date): Promise<AwOverview["sales"]> {
-  const { data, error } = await db
-    .from("aw_subscriptions")
-    .select("user_id, plan_id, plan, status, source, amount_paise, starts_at, ends_at, created_at")
-    .neq("status", "pending")
-    .order("created_at", { ascending: false })
-    .limit(20_000);
+  const read = (cols: string) =>
+    db
+      .from("aw_subscriptions")
+      .select(cols)
+      .neq("status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(20_000);
+  const cols =
+    "id, user_id, plan_id, plan, status, source, amount_paise, starts_at, ends_at, created_at";
+  // paid_at comes with the renewal migration.
+  let { data, error } = await read(`${cols}, paid_at`);
+  if (error && /paid_at/i.test(error.message)) ({ data, error } = await read(cols));
   if (error) return null;
-  const rows = (data ?? []) as SaleRow[];
+  const rows = (data ?? []) as unknown as SaleRow[];
   const series = await seriesPlanIds();
-  const at = (s: SaleRow) => s.starts_at ?? s.created_at;
+  // When it was bought: a renewal starts later than that.
+  const at = (s: SaleRow) => s.paid_at ?? s.starts_at ?? s.created_at;
   const monthStart = istMonthStart(now).getTime();
   const lastStart = istMonthStart(now, 1).getTime();
   const sameDayLast = lastStart + (now.getTime() - monthStart);
@@ -89,11 +99,7 @@ async function salesPart(now: Date): Promise<AwOverview["sales"]> {
     const t = Date.parse(at(s));
     if (!firstStart.has(s.user_id) || t < firstStart.get(s.user_id)!) firstStart.set(s.user_id, t);
   }
-  const active = new Set(
-    rows
-      .filter((s) => s.status === "active" && (!s.ends_at || Date.parse(s.ends_at) > now.getTime()))
-      .map((s) => s.user_id),
-  );
+  const active = new Set(rows.filter((s) => isRunning(s, now)).map((s) => s.user_id));
   const top = new Map<string, PlanSales>();
   for (const s of month) {
     const row = top.get(s.plan_id) ?? {

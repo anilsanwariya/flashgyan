@@ -12,6 +12,7 @@ import type {
 } from "@/lib/aw-plans.server";
 
 import type { AwOverview } from "@/lib/aw-dashboard.server";
+import type { RenewalAdmin } from "@/lib/aw-renewal.server";
 
 const server = () => import("@/lib/aw-plans.server");
 
@@ -168,4 +169,11 @@ export const adminGetAwOverview = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<AwOverview> => {
     await assertAdmin(context.userId);
     return (await import("@/lib/aw-dashboard.server")).awOverview();
+  });
+
+export const adminGetRenewals = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<RenewalAdmin> => {
+    await assertAdmin(context.userId);
+    return (await import("@/lib/aw-renewal.server")).renewalAdmin();
   });
