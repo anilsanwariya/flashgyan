@@ -12,6 +12,7 @@ import { adminGetStaff, adminMarkPaid, adminSaveStaff } from "@/lib/aw-staff.fun
 import type { StaffAdminRow, StaffRole } from "@/lib/aw-staff.server";
 import { RatingText } from "@/components/aw-copy-chat";
 import { PayoutsPanel } from "@/components/aw-admin-payouts";
+import { LateAlertsPanel } from "@/components/aw-admin-late-alerts";
 
 const rupees = (paise: number) =>
   `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -109,6 +110,7 @@ export function StaffSection() {
         the student without a second approval. Pay outside the site, then mark it paid below, or
         mark everyone's unpaid total paid from their row.
       </p>
+      {rows.length > 0 && <LateAlertsPanel />}
       {rows.length > 0 && (
         <PayoutsPanel onPaid={() => void qc.invalidateQueries({ queryKey: KEY })} />
       )}

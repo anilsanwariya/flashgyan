@@ -117,6 +117,10 @@ function must check the role** (checked for every function on 14 December 2026).
   A student changes only their own choice (signed in, or from the bot through the signed
   `/api/aw/telegram` call for the account linked to that chat). Reminders go only to the
   Telegram linked to the account, and contain no marks or names.
+- Late-copy alert records (`aw_late_alerts`) are service role only; settings change only
+  through admin server functions (role with MFA). Alerts go only to active staff with a
+  linked Telegram and carry copy codes, hours and staff names, never student names or
+  marks.
 - Staff payouts (`aw_payouts`) are service role only. Previews, marking paid, history and
   the CSV files go through admin server functions (role with MFA); a staff member sees
   only their own payouts on the checking page. CSV cells that a spreadsheet would run as a
