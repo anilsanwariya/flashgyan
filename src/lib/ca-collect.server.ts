@@ -217,6 +217,12 @@ export async function tick(origin?: string): Promise<TickResult> {
     } catch (e) {
       console.error("answer writing reminders:", e);
     }
+    // Copies waiting too long: alert mentors and the evaluator holding them.
+    try {
+      await (await import("@/lib/aw-late-alerts.server")).lateAlertsStep();
+    } catch (e) {
+      console.error("answer writing late alerts:", e);
+    }
     const settings = await settingsNow();
     if (settings.auto_collect && collectionDue(settings.collect_time)) {
       const today = istDate();

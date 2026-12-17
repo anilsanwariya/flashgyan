@@ -960,6 +960,24 @@ back to its copies and calls when someone asks.
 before it runs, marking paid works but keeps no history. Earnings paid before it have no
 payout record.
 
+## ADR-049: Late-copy alerts go to mentors from the background tick, once per copy and stage (17 December 2026)
+
+**Decision:** a copy not yet back with its student (submitted, being checked or with a
+mentor) is flagged when it has waited the admin's hours since sending (36 by default,
+6–47) and again once it passes 48 hours, the turnaround promised to students. A copy
+first seen after 48 hours gets only the late alert. Each tick's flagged copies go to
+every active mentor with a linked Telegram in one message (late first, at most 15 lines),
+and the evaluator holding a copy gets their own. Each copy and stage is inserted in
+`aw_late_alerts` before sending; if Telegram fails for everyone the claims are given back,
+and while no one can be told (no mentor has Telegram) nothing is claimed.
+
+**Reason:** the tick already runs every five minutes, as for reminders; one message per
+tick keeps mentors' chats readable, and claiming first keeps each alert to once.
+
+**Consequence:** migration 20261231240000 adds `aw_late_alerts`; before it runs, no alert
+is sent. The admin panel lists mentors who would get nothing because Telegram isn't
+linked.
+
 ## ADR-050: Ready-made feedback is one table, team comments having no owner (17 December 2026)
 
 **Decision:** evaluators add ready-made comments to a copy's feedback with one tap. The
@@ -974,4 +992,3 @@ place; limiting by paper and subject keeps the chips few on each copy.
 
 **Consequence:** migration 20261231250000 adds `aw_feedback`; before it runs, no chips are
 shown and the admin's editor asks for it.
-
