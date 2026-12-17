@@ -978,3 +978,17 @@ tick keeps mentors' chats readable, and claiming first keeps each alert to once.
 is sent. The admin panel lists mentors who would get nothing because Telegram isn't
 linked.
 
+## ADR-050: Ready-made feedback is one table, team comments having no owner (17 December 2026)
+
+**Decision:** evaluators add ready-made comments to a copy's feedback with one tap. The
+team's comments (no owner) are kept by mentors and the admin; every staff member can keep
+up to 100 of their own. A comment can be limited to a paper, or a paper and subject, and
+the checking page shows those that fit the copy: its subject's first, then its paper's,
+then general ones, the checker's own before the team's at each level. A comment is added
+on a new line of the feedback, which stays editable, and not twice in a row.
+
+**Reason:** one table with an optional owner keeps both lists and their rules in one
+place; limiting by paper and subject keeps the chips few on each copy.
+
+**Consequence:** migration 20261231250000 adds `aw_feedback`; before it runs, no chips are
+shown and the admin's editor asks for it.
