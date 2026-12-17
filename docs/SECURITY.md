@@ -117,6 +117,9 @@ function must check the role** (checked for every function on 14 December 2026).
   A student changes only their own choice (signed in, or from the bot through the signed
   `/api/aw/telegram` call for the account linked to that chat). Reminders go only to the
   Telegram linked to the account, and contain no marks or names.
+- Ready-made feedback (`aw_feedback`) is service role only. Staff read the team's comments
+  and their own; only mentors and the admin (role with MFA) change the team's, and a staff
+  member's own comments can be changed only by them (not by the admin).
 - Staff payouts (`aw_payouts`) are service role only. Previews, marking paid, history and
   the CSV files go through admin server functions (role with MFA); a staff member sees
   only their own payouts on the checking page. CSV cells that a spreadsheet would run as a
