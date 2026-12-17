@@ -65,10 +65,11 @@ the result page. Each session counts once; no student is identified.
 | Answer checking (staff) | Evaluators take sent copies from a queue (oldest first, late ones flagged after two days), check them in the browser (pen, highlighter, text notes in any language, ticks and crosses, eraser, undo, zoom; a stylus writes while a finger scrolls; marks are kept as a draft on the device and stay editable after saving, and saving uploads the checked PDF) or download them named by their code, check them in GoodNotes or Samsung Notes and upload the checked PDFs (several at once, matched by code), give marks and feedback and send them to a mentor. Above the feedback box, ready-made comments that fit the copy (its subject's first, then its paper's, then general; their own before the team's) add themselves on a new line in one tap; Manage lets anyone keep their own comments and mentors also change the team's, each for any paper or a chosen paper or subject. Mentors approve or send back with a note, see the team's current, waiting and done work with each member's average rating and the latest ratings with comments, and their own checking goes straight to the student. Each copy shows its paper and subject, and a copy of a student's own questions shows how many questions and which pages hold which (its total marks are entered, and it pays the daily rate per question). A Messages tab lists copies with a chat, unread first; the evaluator who holds a copy and every mentor can write to its student. Each staff member sees their own average rating. The cards of copies they can see (held, with a mentor, to approve, re-evaluation) open the student's progress, including by subject. A daily answer's card shows the question's model answer, when there is one, to check against. On a copy whose plan or test series includes it, the evaluator can run an AI pre-check: on a daily answer SAATHI reads the handwriting and suggests marks, criterion scores, strengths, missing points and improvements; on a full answer sheet or test sheet it reads every answer (with the test's question paper) and suggests marks per question with a comment and missing points, a total, strengths and what to improve (staff only; the mentor sees the AI's marks beside the evaluator's). When approving a copy whose plan includes the AI audit, a mentor can run it: SAATHI reads the checked PDF and reports how thoroughly it was checked (pages with comments, whether the marks fit the comments, up to four concerns) as "checking looks fine" or "look closely"; it judges the checking, never the student, and only mentors see it. Mentors answer re-evaluation requests in their own tab: the student's reason, the marks given, the answer and checked copy, then the marks after looking again, a reply and optionally a new checked PDF; a mentor who checked or approved the copy is asked to leave it to another, unless no other mentor is active. Mentors also take mentorship calls: set the time with a meeting link or a phone call, move or cancel it (the student gets the call back), and mark it done with notes or missed. Each staff member sees what they've earned, what's unpaid, and the payments made to them with the period, items, date and reference. With a linked Telegram, mentors get late-copy alerts listing copies not yet back with their students once they've waited the admin's hours (36 by default) and again past 48 hours (where each is: nobody has taken it, who is checking it, or waiting for approval), and an evaluator is told about the copies they hold, each copy flagged once at each stage | `/checking` |
 | Account | Sign in with Google or a verified email; in Telegram, signed in by itself once Telegram is connected (or "Continue with Telegram"). Needed for paid features | `/account` |
 
-Free study needs **no account**: progress is kept on the device, and inside the Telegram
-Mini App students are identified by their Telegram account. Accounts (since 14 December
-2026) are for paid features such as RAS Mains answer writing; one account works on the
-website and in Telegram.
+Free study needs **no account**: progress is kept on the device. SAATHI's AI questions,
+quizzes and answer checks need a free student account so anonymous visitors cannot spend
+the app's AI budget. Inside the Telegram Mini App students can continue with their
+Telegram account. Accounts (since 14 December 2026) also serve paid features such as RAS
+Mains answer writing; one account works on the website and in Telegram.
 
 ## Features: admins
 
@@ -100,11 +101,14 @@ A student can, without signing in:
 1. Open the homepage and finish the 5-card demo.
 2. Study a flashcard deck and see a summary.
 3. Take a timed MCQ test and see the result with explanations.
-4. Ask SAATHI a question and get an answer with sources, or a clear "not in my material".
-5. Explore the atlas and play a map quiz.
-6. Reach the Play Store from every completion screen.
+4. Explore the atlas and play a map quiz.
+5. Reach the Play Store from every completion screen.
 
-In Telegram, a student can start the bot, take a 5-question quiz and ask `/ask`.
+With a free account, a student can ask SAATHI a question and get an answer with sources,
+make a quiz from it, check a Mains answer, or receive a clear "not in my material".
+
+In Telegram, a student can start the bot, take a 5-question quiz and ask `/ask`. In the
+mini app, Continue with Telegram signs them in for SAATHI.
 
 **Owner:** add business measures, e.g. app installs from the website, bot users, channel
 subscribers, daily SAATHI questions.

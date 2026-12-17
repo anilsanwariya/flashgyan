@@ -39,8 +39,8 @@ const askSchema = z.object({
   marks: z.number().int().min(1).max(50).nullish(),
 });
 
-// Per-IP limits for the public endpoint, plus a site-wide ceiling as a backstop
-// against credit drain from many IPs.
+// Per-IP limits for the signed-in endpoint, plus a site-wide ceiling as a backstop
+// against credit drain from many accounts or IPs.
 const LIMITS = [
   { scope: "ip", suffix: "min", windowSeconds: 60, maxHits: 8 },
   { scope: "ip", suffix: "day", windowSeconds: 86_400, maxHits: 150 },

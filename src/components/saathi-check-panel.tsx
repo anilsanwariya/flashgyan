@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, ClipboardCheck, ImagePlus, RotateCcw, X } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
+import { saathiAccessToken } from "@/lib/saathi-auth";
 import type { CheckStreamEvent } from "@/lib/saathi-check.server";
 import type { CheckCriterion, CheckResult } from "../../supabase/functions/_shared/saathi-check.ts";
 
@@ -53,7 +54,15 @@ async function preparePhoto(file: File): Promise<Photo> {
   }
 }
 
-export function SaathiCheckPanel({ marks, locked }: { marks: number; locked: boolean }) {
+export function SaathiCheckPanel({
+  marks,
+  locked,
+  signInRequired,
+}: {
+  marks: number;
+  locked: boolean;
+  signInRequired: boolean;
+}) {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -67,6 +76,7 @@ export function SaathiCheckPanel({ marks, locked }: { marks: number; locked: boo
   const canCheck =
     !busy &&
     !locked &&
+    !signInRequired &&
     question.trim().length >= 5 &&
     (answer.trim().length > 0 || photos.length > 0);
 
@@ -86,13 +96,26 @@ export function SaathiCheckPanel({ marks, locked }: { marks: number; locked: boo
 
   async function check() {
     if (!canCheck) return;
+    let accessToken: string;
+    try {
+      accessToken = await saathiAccessToken();
+    } catch (e) {
+      setState({
+        status: "error",
+        message: e instanceof Error ? e.message : "Sign in to use SAATHI.",
+      });
+      return;
+    }
     const controller = new AbortController();
     abortRef.current = controller;
     setState({ status: "checking", stage: "sending" });
     try {
       const res = await fetch("/api/saathi/check", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${accessToken}`,
+        },
         signal: controller.signal,
         body: JSON.stringify({
           question: question.trim(),
@@ -186,7 +209,7 @@ export function SaathiCheckPanel({ marks, locked }: { marks: number; locked: boo
           id="check-question"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          disabled={busy || locked}
+          disabled={busy || locked || signInRequired}
           rows={2}
           maxLength={2000}
           placeholder="e.g. राजस्थान में जल संरक्षण की पारंपरिक विधियों की विवेचना कीजिए।"
@@ -199,7 +222,7 @@ export function SaathiCheckPanel({ marks, locked }: { marks: number; locked: boo
           id="check-answer"
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
-          disabled={busy || locked}
+          disabled={busy || locked || signInRequired}
           rows={photos.length ? 2 : 7}
           maxLength={12_000}
           placeholder={
@@ -230,7 +253,7 @@ export function SaathiCheckPanel({ marks, locked }: { marks: number; locked: boo
           {photos.length < MAX_PHOTOS && (
             <button
               type="button"
-              disabled={busy || locked}
+              disabled={busy || locked || signInRequired}
               onClick={() => fileRef.current?.click()}
               className="inline-flex items-center gap-1.5 h-10 rounded-full px-3.5 text-sm font-medium bg-white/60 dark:bg-black/40 border border-border/40 hover:text-foreground text-foreground/80 disabled:opacity-50"
             >

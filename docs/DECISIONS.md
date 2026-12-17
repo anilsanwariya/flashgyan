@@ -1010,3 +1010,20 @@ own plan, as before.
 
 **Consequence:** migration 20261231260000 adds `paid_at` (filled in for past purchases);
 before it runs, a renewal starts when it's paid for, as every purchase did.
+
+## ADR-052: SAATHI's metered AI actions need a student account (17 December 2026)
+
+**Decision:** asking SAATHI, making a quiz from an answer and checking a Mains answer on
+the website require a verified student session. The two streaming API routes validate the
+Bearer token before parsing the request or starting work; the quiz server function uses
+`requireSupabaseAuth`. Website visitors see a sign-in link. In the Telegram mini app, the
+first AI action reuses the Telegram-linked account or creates a Telegram-only one, as
+ADR-030 already provides. Non-AI free study remains open without an account.
+
+**Reason:** anonymous callers could spend the project's paid Claude credits. The existing
+per-IP and site-wide rate limits remain as additional protection, not a replacement for
+knowing who is calling.
+
+**Consequence:** signed-out website visitors can no longer use these three AI actions until
+they sign in. The Telegram bot is unchanged: it authenticates Telegram updates separately.
+No database migration is needed.

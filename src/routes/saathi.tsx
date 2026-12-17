@@ -42,6 +42,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { SaathiCheckPanel } from "@/components/saathi-check-panel";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { telegramWebApp, useStudentUser } from "@/hooks/use-student";
+import { saathiAccessToken } from "@/lib/saathi-auth";
 
 export const Route = createFileRoute("/saathi")({
   ssr: false,
@@ -147,6 +149,8 @@ function SaathiChat() {
   const topicsQ = useQuery({ queryKey: ["saathiTopics"], queryFn: () => topicsFn() });
   const homeQ = useQuery(homeQO);
   const locked = homeQ.data?.settings.lock_saathi ?? false;
+  const { loading: studentLoading, user: studentUser } = useStudentUser();
+  const signInRequired = !studentLoading && !studentUser && !telegramWebApp();
 
   const [messages, setMessages] = useState<Msg[]>(() =>
     readStored<Msg[]>(CHAT_KEY, []).filter((m) => m.status !== "streaming"),
@@ -231,7 +235,7 @@ function SaathiChat() {
   }, [messages, sending]);
 
 
-  const canSend = input.trim().length > 0 && !sending && !locked;
+  const canSend = input.trim().length > 0 && !sending && !locked && !signInRequired;
 
   function patchMessage(id: string, patch: Partial<Msg> | ((m: Msg) => Partial<Msg>)) {
     setMessages((all) =>
@@ -243,7 +247,15 @@ function SaathiChat() {
 
   async function send(raw?: string) {
     const text = (raw ?? input).trim();
-    if (!text || sending || locked) return;
+    if (!text || sending || locked || signInRequired) return;
+
+    let accessToken: string;
+    try {
+      accessToken = await saathiAccessToken();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Sign in to use SAATHI.");
+      return;
+    }
 
     const history = historyFrom(messages);
     const answerId = crypto.randomUUID();
@@ -268,7 +280,10 @@ function SaathiChat() {
     try {
       const res = await fetch("/api/saathi/ask", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify({
           question: text,
           subjects: selected,
@@ -401,8 +416,22 @@ function SaathiChat() {
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto relative z-10">
         <div className="max-w-3xl lg:max-w-4xl mx-auto px-5 py-6 space-y-5">
+          {signInRequired && !locked && (
+            <div className="rounded-[24px] border border-primary/20 bg-primary/5 px-4 py-4 text-center backdrop-blur-xl">
+              <p className="text-sm text-muted-foreground">
+                Sign in to ask SAATHI, make quizzes and check your answers.
+              </p>
+              <Link
+                to="/account"
+                search={{ next: "/saathi" }}
+                className="mt-3 inline-flex h-10 items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground"
+              >
+                Sign in to use SAATHI
+              </Link>
+            </div>
+          )}
           {checking && !locked ? (
-            <SaathiCheckPanel marks={mode.marks} locked={locked} />
+            <SaathiCheckPanel marks={mode.marks} locked={locked} signInRequired={signInRequired} />
           ) : locked ? (
             <div className="text-center py-16">
               <div className="mx-auto h-16 w-16 rounded-[24px] grad-lavender grid place-items-center mb-4">
@@ -473,11 +502,13 @@ function SaathiChat() {
                 el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
               }}
               onKeyDown={onKey}
-              disabled={locked}
+              disabled={locked || signInRequired}
               placeholder={
-                writing
-                  ? `${mode.marks}-mark question, English or हिंदी…`
-                  : "Ask in English or हिंदी…"
+                signInRequired
+                  ? "Sign in to ask SAATHI…"
+                  : writing
+                    ? `${mode.marks}-mark question, English or हिंदी…`
+                    : "Ask in English or हिंदी…"
               }
               rows={1}
               className="resize-none min-h-[40px] max-h-40 border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 px-2 py-2.5 text-[15px]"
@@ -832,6 +863,7 @@ function MessageBubble({
     if (!msg.searchQuery || quizLoading) return;
     setQuizLoading(true);
     try {
+      await saathiAccessToken();
       const quiz = await quizFn({
         data: {
           searchQuery: msg.searchQuery,

@@ -474,12 +474,13 @@ export const runSaathiEval = createServerFn({ method: "POST" })
     return saved as unknown as SaathiEvalQuestion;
   });
 
-// ---------- "Quiz me" (public) ----------
+// ---------- "Quiz me" (signed-in students) ----------
 
 // Builds 3 practice MCQs from the same material an answer used. The search
 // queries come from the answer's "done" event; the material is fetched again
 // server-side, so students never send study text to this endpoint.
 export const saathiQuiz = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
     z
       .object({

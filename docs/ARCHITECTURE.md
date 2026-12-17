@@ -102,13 +102,14 @@ docs/                     Project documentation (this folder)
 ## Key patterns
 
 - **Who is the user?** Free study needs no account: study progress lives in the browser
-  (`localStorage`, `sessionStorage`). Students who use paid features have an account
-  (Google or verified email on `/account`; in Telegram, the account linked to their
-  Telegram signs in by itself; ADR-030), which carries no admin rights. Admins sign in with Supabase Auth, password plus an
-  authenticator-app code; admin rights come from the `user_roles` table and are checked on
-  the server by `assertAdmin()` (which includes `requireAdminMfa()`) in every admin
-  function. Telegram Mini App users are verified from Telegram's signed
-  `initData` (`telegram-init-data.server.ts`).
+  (`localStorage`, `sessionStorage`). SAATHI's metered AI actions (questions, quizzes and
+  answer checks) and paid features need a student account (Google or verified email on
+  `/account`; in Telegram, the account linked to their Telegram signs in by itself, or is
+  created on the first AI action; ADR-030 and ADR-052), which carries no admin rights.
+  Admins sign in with Supabase Auth, password plus an authenticator-app code; admin rights
+  come from the `user_roles` table and are checked on the server by `assertAdmin()` (which
+  includes `requireAdminMfa()`) in every admin function. Telegram Mini App users are
+  verified from Telegram's signed `initData` (`telegram-init-data.server.ts`).
 - **Reading data:** public pages read through server functions using the public (anon)
   key, so Row Level Security still applies. Admin functions use the service-role client
   (`client.server.ts`) only after `assertAdmin()`.
@@ -147,8 +148,10 @@ docs/                     Project documentation (this folder)
   with the same fingerprint mark it stuck: the daily page shows "Stuck" and the admin chat
   gets one Telegram alert. A running collection no tick has taken for 30 minutes (and none
   ahead of it in the queue) is also shown as stuck. Rules: `src/lib/ca-run-health.ts`.
-- **Rate limits:** public AI endpoints are limited per IP and site-wide
-  (`saathi_rate_limits`, `consumeSaathiRateLimit`).
+- **AI access and rate limits:** SAATHI questions, quizzes and answer checks require a
+  verified student session. The streaming routes validate the Bearer token before parsing
+  or starting work; `saathiQuiz` uses `requireSupabaseAuth`. Existing per-IP and site-wide
+  limits still apply (`saathi_rate_limits`, `consumeSaathiRateLimit`).
 - **Bilingual:** content is stored in English and Hindi. In the atlas, AI-drafted Hindi is
   marked as the AI's until a person checks it.
 - **App promotion and SEO:** Play Store links go through `src/lib/app-promo.ts`. Deck

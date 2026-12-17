@@ -7,9 +7,9 @@
 
 | Who | How they are identified | Can |
 | --- | --- | --- |
-| Visitor or student | Nobody (no account) | Read published study content; use SAATHI and public endpoints within rate limits |
-| Telegram Mini App user | Telegram's signed `initData`, checked on the server with the bot token (`telegram-init-data.server.ts`) | The same as a student; recorded in `profiles` |
-| Student with an account | Supabase Auth: Google, or email and password with a verified email; in the Telegram mini app, the account linked to their Telegram (`profiles.user_id`) | Their own account (`/account`) and, later, paid features. No admin rights |
+| Visitor or student | Nobody (no account) | Read published study content and use non-AI public endpoints within rate limits |
+| Telegram Mini App user | Telegram's signed `initData`, checked on the server with the bot token (`telegram-init-data.server.ts`) | The same as a student; recorded in `profiles`; can create or reuse a Telegram-linked account for SAATHI |
+| Student with an account | Supabase Auth: Google, or email and password with a verified email; in the Telegram mini app, the account linked to their Telegram (`profiles.user_id`) | SAATHI questions, quizzes and answer checks; their own account (`/account`) and paid features. No admin rights |
 | Telegram bot user | Telegram (`chat_id`) | Bot features; admin-only bot commands check the user |
 | Admin | Supabase Auth email and password **plus a 6-digit code from an authenticator app** (TOTP), and an `admin` row in `user_roles` | Everything in `/admin` |
 
@@ -235,6 +235,15 @@ function must check the role** (checked for every function on 14 December 2026).
 - Never log tokens, keys or full Telegram `initData`.
 - A full search of the code and Git history on 4 November 2026 found no committed secrets.
 
+### AI endpoints
+
+SAATHI ask and check (`/api/saathi/ask`, `/api/saathi/check`) validate a student's Bearer
+session before parsing the body or starting any work. `saathiQuiz` uses
+`requireSupabaseAuth`. Inside Telegram, the browser obtains a session for the account
+linked to the signed Telegram user, creating a Telegram-only account on the first AI
+action when needed. These endpoints keep their per-IP and site-wide limits through
+`saathi_consume_rate_limit`.
+
 ### Public endpoints
 
 These are deliberately public. Each validates its input with `zod`; abuse is limited per
@@ -242,7 +251,7 @@ IP and site-wide through `saathi_consume_rate_limit`.
 
 | Endpoint | Limit |
 | --- | --- |
-| SAATHI ask and check (`/api/saathi/ask`, `/api/saathi/check`), `saathiQuiz`, `submitSaathiFeedback` | Per IP and site-wide |
+| `submitSaathiFeedback` | Per IP and site-wide |
 | `reportAtlasMistake` | 8 per IP per hour |
 | `atlasUsageFn` | 120 per IP per hour |
 | `recordPracticeSession` (finished-session count) | 60 per IP per hour, 200,000 a day site-wide |
