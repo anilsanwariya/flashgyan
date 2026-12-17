@@ -22,7 +22,7 @@ export const MORNING_WINDOW_HOURS = 4;
 export const EVENING_WINDOW_HOURS = 3;
 // Tests: a reminder once the deadline is this close.
 export const TEST_HOURS_BEFORE = 6;
-// Plans: a reminder once the end is this close, if checks or calls are unused.
+// Plans: a reminder once the end is this close, unless it's already renewed.
 export const PLAN_DAYS_BEFORE = 3;
 
 const IST_OFFSET_MS = 330 * 60_000;
@@ -154,7 +154,10 @@ export function planEndText(o: {
   return [
     `📅 Your plan “${o.plan}” ends at ${istWhen(o.ends_at)}.`,
     "",
-    `You still have ${left.join(" and ")}. They end with the plan, so use them before then.`,
+    ...(left.length
+      ? [`You still have ${left.join(" and ")}. They end with the plan, so use them before then.`]
+      : []),
+    "Renew it to keep going: the new plan starts when this one ends, so you lose no days.",
     STOP,
   ].join("\n");
 }

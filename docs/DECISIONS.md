@@ -992,3 +992,21 @@ place; limiting by paper and subject keeps the chips few on each copy.
 
 **Consequence:** migration 20261231250000 adds `aw_feedback`; before it runs, no chips are
 shown and the admin's editor asks for it.
+
+## ADR-051: A renewal is the same plan bought again, queued after the current one (17 December 2026)
+
+**Decision:** there is no separate renewal product. When a student buys (or a coupon makes
+free, or the admin gives) a plan they already have running or queued, the new purchase
+starts when the last of those ends and runs its full validity; its checks and calls count
+from then. Test series always start at once. A student's active plans are those that have
+started; a queued one shows as the renewal on "Your plan". `aw_subscriptions.paid_at`
+records when a plan was bought, so invoices and the overview date sales by payment, not by
+the later start. The plan-ending reminder now goes to every plan ending within 3 days that
+isn't renewed, with a Renew button, instead of only plans with unused checks or calls.
+
+**Reason:** the student chose renewal that loses no days; reusing the purchase flow keeps
+coupons, invoices and the webhook as they are. Unused checks and calls still end with their
+own plan, as before.
+
+**Consequence:** migration 20261231260000 adds `paid_at` (filled in for past purchases);
+before it runs, a renewal starts when it's paid for, as every purchase did.

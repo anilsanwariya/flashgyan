@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { seriesPlanIds, type Plan } from "@/lib/aw-plans.server";
 import { questionForPlans } from "@/lib/aw-copies";
+import { isRunning, renewedAfter } from "@/lib/aw-renewal";
 import {
   EVENING_WINDOW_HOURS,
   MORNING_WINDOW_HOURS,
@@ -143,10 +144,20 @@ type ActiveSub = {
   user_id: string;
   plan_id: string;
   plan: Plan;
+  status: string;
+  starts_at: string | null;
   ends_at: string | null;
+  created_at: string;
 };
 
-type Outbox = { user_id: string; kind: ReminderKind; ref: string; text: string };
+type Outbox = {
+  user_id: string;
+  kind: ReminderKind;
+  ref: string;
+  text: string;
+  // The message's button; "Open answer writing" when not set.
+  button?: { text: string; url: string };
+};
 
 // Claims the reminder, then sends it. A failure other than the student having
 // blocked the bot gives the claim back, so the next tick tries again.
@@ -171,7 +182,9 @@ async function deliver(
       text: o.text,
       disable_web_page_preview: true,
       reply_markup: {
-        inline_keyboard: [[{ text: "Open answer writing", url: `${siteUrl()}/answer-writing` }]],
+        inline_keyboard: [
+          [o.button ?? { text: "Open answer writing", url: `${siteUrl()}/answer-writing` }],
+        ],
       },
     }),
   }).catch(() => null);
@@ -254,7 +267,7 @@ export async function remindersStep(now: Date = new Date()): Promise<number> {
 
   const { data: subData, error: subError } = await db
     .from("aw_subscriptions")
-    .select("id, user_id, plan_id, plan, ends_at")
+    .select("id, user_id, plan_id, plan, status, starts_at, ends_at, created_at")
     .eq("status", "active")
     .gt("ends_at", now.toISOString())
     .limit(20_000);
@@ -262,7 +275,9 @@ export async function remindersStep(now: Date = new Date()): Promise<number> {
     if (missing(subError.message)) return 0;
     throw new Error(subError.message);
   }
-  const subs = (subData ?? []) as ActiveSub[];
+  // Renewals bought to start later count only for "already renewed".
+  const bought = (subData ?? []) as ActiveSub[];
+  const subs = bought.filter((s) => isRunning(s, now));
   if (!subs.length) return 0;
 
   // Only students with Telegram linked who haven't turned reminders off.
@@ -387,15 +402,18 @@ export async function remindersStep(now: Date = new Date()): Promise<number> {
     }
   }
 
-  // Plans ending soon with checks or calls unused.
+  // Plans ending soon and not renewed: unused checks or calls, and a renew button.
   const ending = subs.filter(
-    (s) => !series.has(s.plan_id) && chat.has(s.user_id) && planEndingSoon(s.ends_at, now),
+    (s) =>
+      !series.has(s.plan_id) &&
+      chat.has(s.user_id) &&
+      planEndingSoon(s.ends_at, now) &&
+      !renewedAfter(s, bought),
   );
   if (ending.length) {
     const credits = await creditsLeft(ending.map((s) => s.id));
     for (const s of ending) {
       const c = credits.get(s.id) ?? { paper: 0, call: 0 };
-      if (c.paper <= 0 && c.call <= 0) continue;
       outbox.push({
         user_id: s.user_id,
         kind: "plan_end",
@@ -406,6 +424,7 @@ export async function remindersStep(now: Date = new Date()): Promise<number> {
           paper: Math.max(0, c.paper),
           calls: Math.max(0, c.call),
         }),
+        button: { text: "Renew my plan", url: `${siteUrl()}/answer-writing#renew` },
       });
     }
   }

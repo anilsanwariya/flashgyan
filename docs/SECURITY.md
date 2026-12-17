@@ -124,6 +124,9 @@ function must check the role** (checked for every function on 14 December 2026).
 - Ready-made feedback (`aw_feedback`) is service role only. Staff read the team's comments
   and their own; only mentors and the admin (role with MFA) change the team's, and a staff
   member's own comments can be changed only by them (not by the admin).
+- A renewal's start is worked out on the server from the student's own purchases of the
+  same plan; the browser never sets a plan's dates. The admin's renewal lists (students'
+  accounts and plan dates) come only through an admin server function (role with MFA).
 - Staff payouts (`aw_payouts`) are service role only. Previews, marking paid, history and
   the CSV files go through admin server functions (role with MFA); a staff member sees
   only their own payouts on the checking page. CSV cells that a spreadsheet would run as a

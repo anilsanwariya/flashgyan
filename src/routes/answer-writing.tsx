@@ -7,15 +7,17 @@ import {
   FileText,
   PenLine,
   PhoneCall,
+  RefreshCw,
   Sparkles,
   UserRound,
 } from "lucide-react";
 import { getMyAnswerWriting, getPlansOnSale } from "@/lib/aw-plans.functions";
-import type { Plan } from "@/lib/aw-plans.server";
+import type { Plan, Subscription } from "@/lib/aw-plans.server";
+import { LAPSED_DAYS, RENEW_SOON_DAYS, endsWithin } from "@/lib/aw-renewal";
 import { AnswerDesk } from "@/components/aw-student-desk";
 import { MyCalls } from "@/components/aw-student-calls";
 import { useStudentUser } from "@/hooks/use-student";
-import { BuyButton } from "@/components/aw-checkout";
+import { BuyButton, useCheckout } from "@/components/aw-checkout";
 import { TestSeriesSection } from "@/components/aw-student-series";
 import { MyPurchases } from "@/components/aw-student-purchases";
 
@@ -70,6 +72,18 @@ function planParts(p: Plan): string[] {
 function AnswerWritingPage() {
   const plans = useQuery({ queryKey: ["aw-plans"], queryFn: () => getPlansOnSale() });
   const { user } = useStudentUser();
+  const mine = useQuery({
+    queryKey: ["aw-mine"],
+    queryFn: () => getMyAnswerWriting(),
+    enabled: Boolean(user),
+  });
+  // The last end of each plan the student has running or queued: buying it
+  // again starts then.
+  const ownedTill = new Map<string, string>();
+  for (const s of [...(mine.data?.active ?? []), ...(mine.data?.upcoming ?? [])]) {
+    const cur = ownedTill.get(s.plan_id);
+    if (s.ends_at && (!cur || s.ends_at > cur)) ownedTill.set(s.plan_id, s.ends_at);
+  }
 
   return (
     <div className="min-h-dvh bg-gradient-to-br from-teal-50 via-background to-emerald-50/40 dark:from-teal-950/30 dark:via-background dark:to-background">
@@ -132,7 +146,9 @@ function AnswerWritingPage() {
           ))}
         </section>
 
-        {user && <MyPlan />}
+        {user && (
+          <MyPlan onSale={plans.data?.plans ?? []} payments={Boolean(plans.data?.payments)} />
+        )}
 
         <section>
           <h2 className="text-xl font-extrabold">Plans</h2>
@@ -153,6 +169,7 @@ function AnswerWritingPage() {
                   plan={p}
                   payments={plans.data.payments}
                   signedIn={Boolean(user)}
+                  ownedTill={ownedTill.get(p.id) ?? null}
                 />
               ))}
             </div>
@@ -167,23 +184,60 @@ function AnswerWritingPage() {
   );
 }
 
-function MyPlan() {
+function MyPlan({ onSale, payments }: { onSale: Plan[]; payments: boolean }) {
   const mine = useQuery({ queryKey: ["aw-mine"], queryFn: () => getMyAnswerWriting() });
   if (!mine.data?.ready) return null;
   const m = mine.data;
   // Test series show in their own section.
-  const plans = m.active.filter((s) => !m.series_plan_ids.includes(s.plan_id));
-  if (!plans.length) return null;
+  const isPlan = (s: Subscription) => !m.series_plan_ids.includes(s.plan_id);
+  const plans = m.active.filter(isPlan);
+  const upcoming = m.upcoming.filter(isPlan);
+  const selling = new Set(onSale.map((p) => p.id));
+  if (!plans.length) {
+    const ended = lapsedPlan(m.history.filter(isPlan), upcoming);
+    return ended ? <Lapsed sub={ended} canBuy={payments && selling.has(ended.plan_id)} /> : null;
+  }
   return (
-    <section className="rounded-3xl border border-teal-200 dark:border-teal-800 bg-white/80 dark:bg-black/30 p-5">
+    <section
+      id="renew"
+      className="scroll-mt-4 rounded-3xl border border-teal-200 dark:border-teal-800 bg-white/80 dark:bg-black/30 p-5"
+    >
       <h2 className="text-lg font-extrabold">Your plan</h2>
-      <ul className="mt-2 space-y-1 text-sm">
-        {plans.map((s) => (
-          <li key={s.id}>
-            <b>{s.plan.name}</b>, valid till {dateText(s.ends_at)}
-          </li>
-        ))}
+      <ul className="mt-2 space-y-2 text-sm">
+        {plans.map((s) => {
+          const next = upcoming.find((u) => u.plan_id === s.plan_id);
+          const soon = endsWithin(s, RENEW_SOON_DAYS);
+          return (
+            <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>
+                <b>{s.plan.name}</b>, valid till {dateText(s.ends_at)}
+                {next && (
+                  <span className="text-teal-700 dark:text-teal-300">
+                    {" "}
+                    · renewed, next one runs {dateText(next.starts_at)} – {dateText(next.ends_at)}
+                  </span>
+                )}
+              </span>
+              {!next && soon && payments && selling.has(s.plan_id) && (
+                <RenewButton planId={s.plan_id} />
+              )}
+            </li>
+          );
+        })}
+        {upcoming
+          .filter((u) => !plans.some((s) => s.plan_id === u.plan_id))
+          .map((u) => (
+            <li key={u.id} className="text-muted-foreground">
+              Next: <b>{u.plan.name}</b>, {dateText(u.starts_at)} – {dateText(u.ends_at)}
+            </li>
+          ))}
       </ul>
+      {plans.some((s) => endsWithin(s, RENEW_SOON_DAYS)) && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          A renewal starts when your current plan ends, so you lose no days. Unused full paper
+          checks and calls end with the plan they came with.
+        </p>
+      )}
       <div className="mt-4 grid grid-cols-3 gap-3 text-center">
         {[
           ["Answers a day", m.daily_answers],
@@ -206,14 +260,70 @@ function MyPlan() {
   );
 }
 
+// The plan that ended most recently, within LAPSED_DAYS, when nothing is
+// running or queued.
+function lapsedPlan(history: Subscription[], upcoming: Subscription[]): Subscription | null {
+  if (upcoming.length) return null;
+  const now = Date.now();
+  const ended = history
+    .filter(
+      (s) =>
+        (s.status === "expired" || s.status === "active") &&
+        s.ends_at &&
+        Date.parse(s.ends_at) <= now &&
+        Date.parse(s.ends_at) > now - LAPSED_DAYS * 86_400_000,
+    )
+    .sort((a, b) => Date.parse(b.ends_at!) - Date.parse(a.ends_at!));
+  return ended[0] ?? null;
+}
+
+function Lapsed({ sub, canBuy }: { sub: Subscription; canBuy: boolean }) {
+  return (
+    <section
+      id="renew"
+      className="scroll-mt-4 rounded-3xl border border-amber-300 bg-amber-50/80 p-5 dark:border-amber-800 dark:bg-amber-950/30"
+    >
+      <h2 className="text-lg font-extrabold">Your plan has ended</h2>
+      <p className="mt-1 text-sm">
+        <b>{sub.plan.name}</b> ended on {dateText(sub.ends_at)}.{" "}
+        {canBuy
+          ? "Renew it to keep sending answers; it starts as soon as you pay."
+          : "Pick a plan below to keep sending answers."}
+      </p>
+      {canBuy && (
+        <div className="mt-3">
+          <RenewButton planId={sub.plan_id} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RenewButton({ planId }: { planId: string }) {
+  const { buy, busy } = useCheckout(true);
+  return (
+    <button
+      type="button"
+      disabled={Boolean(busy)}
+      onClick={() => void buy(planId)}
+      className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-700 px-3 text-sm font-semibold text-white disabled:opacity-60"
+    >
+      <RefreshCw className={`h-4 w-4 ${busy === planId ? "animate-spin" : ""}`} />
+      {busy === planId ? "Opening…" : "Renew"}
+    </button>
+  );
+}
+
 function PlanCard({
   plan,
   payments,
   signedIn,
+  ownedTill,
 }: {
   plan: Plan;
   payments: boolean;
   signedIn: boolean;
+  ownedTill: string | null;
 }) {
   return (
     <article className="flex flex-col rounded-3xl border border-border/50 bg-white/80 dark:bg-black/30 p-5 shadow-sm">
@@ -234,6 +344,12 @@ function PlanCard({
           </li>
         ))}
       </ul>
+      {ownedTill && (
+        <p className="mt-4 rounded-xl bg-teal-50 px-3 py-2 text-xs dark:bg-teal-950/40">
+          You have this plan till {dateText(ownedTill)}. Buying it again adds {plan.validity_days}{" "}
+          days from then.
+        </p>
+      )}
       <BuyButton
         planId={plan.id}
         price={plan.price_paise}
