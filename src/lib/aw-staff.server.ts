@@ -70,7 +70,7 @@ export type StaffCopy = Copy & {
   sent_back: number;
 };
 
-const STAFF_COPY_COLS = `${COPY_COLS}, evaluator_id, locked_until, taken_at, reviewer_id, review_note, sent_back`;
+export const STAFF_COPY_COLS = `${COPY_COLS}, evaluator_id, locked_until, taken_at, reviewer_id, review_note, sent_back`;
 
 export type CopyCard = StaffCopy & {
   student: string;
@@ -119,7 +119,7 @@ async function questionMarks(ids: string[]) {
   return out;
 }
 
-async function cards(copies: StaffCopy[]): Promise<CopyCard[]> {
+export async function cards(copies: StaffCopy[]): Promise<CopyCard[]> {
   const qIds = copies.map((c) => c.question_id).filter(Boolean) as string[];
   const people = [
     ...new Set([
@@ -655,7 +655,7 @@ See the checked copy: ${siteUrl()}/answer-writing`,
   }
 }
 
-async function telegramChat(userId: string): Promise<number | null> {
+export async function telegramChat(userId: string): Promise<number | null> {
   const { data } = await db
     .from("profiles")
     .select("telegram_id")
@@ -664,7 +664,7 @@ async function telegramChat(userId: string): Promise<number | null> {
   return (data as { telegram_id: number | null } | null)?.telegram_id ?? null;
 }
 
-async function telegramText(token: string, chatId: number, text: string) {
+export async function telegramText(token: string, chatId: number, text: string) {
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -674,7 +674,7 @@ async function telegramText(token: string, chatId: number, text: string) {
 }
 
 // Uploads a file from the copies bucket to the chat (Telegram takes up to 50 MB).
-async function sendFile(
+export async function sendFile(
   token: string,
   chatId: number,
   path: string,

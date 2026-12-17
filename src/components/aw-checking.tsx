@@ -30,6 +30,8 @@ import {
 } from "@/lib/aw-staff.functions";
 import type { CopyCard, StaffDesk } from "@/lib/aw-staff.server";
 import { MentorCallsTab } from "@/components/aw-mentor-calls";
+import { decideReeval, getOpenReevals, reevalUploadUrl } from "@/lib/aw-reeval.functions";
+import type { ReevalCard } from "@/lib/aw-reeval.server";
 import { PrecheckPanel, PrecheckResult } from "@/components/aw-precheck-panel";
 import { ModelAnswer } from "@/components/aw-model-answer";
 import { AuditPanel } from "@/components/aw-audit-panel";
@@ -49,15 +51,22 @@ const when = (iso: string | null) =>
     : "";
 
 const DESK_KEY = ["aw-staff-desk"];
+const REEVAL_DESK_KEY = ["aw-reeval-desk"];
 
 // The in-browser checker (pdf.js, pdf-lib), loaded only when opened.
 const Annotator = lazy(() => import("@/components/aw-annotator"));
 
-type Tab = "mine" | "queue" | "review" | "calls" | "team";
+type Tab = "mine" | "queue" | "review" | "reeval" | "calls" | "team";
 
 export function CheckingDesk() {
   const desk = useQuery({ queryKey: DESK_KEY, queryFn: () => getStaffDesk() });
   const [tab, setTab] = useState<Tab>("mine");
+  const isMentor = desk.data?.me?.active && desk.data.me.role === "mentor";
+  const reevals = useQuery({
+    queryKey: REEVAL_DESK_KEY,
+    queryFn: () => getOpenReevals(),
+    enabled: Boolean(isMentor),
+  });
 
   if (desk.isLoading) return <Loader2 className="mx-auto h-6 w-6 animate-spin" />;
   if (desk.error) return <p className="text-sm text-destructive">{errText(desk.error)}</p>;
@@ -84,6 +93,9 @@ export function CheckingDesk() {
     ...(mentor
       ? [
           { id: "review" as const, label: "To approve", n: d.review.length },
+          ...(reevals.data
+            ? [{ id: "reeval" as const, label: "Re-evaluation", n: reevals.data.length }]
+            : []),
           { id: "calls" as const, label: "Calls" },
           { id: "team" as const, label: "Team" },
         ]
@@ -115,6 +127,7 @@ export function CheckingDesk() {
       {tab === "mine" && <MyCopies d={d} />}
       {tab === "queue" && <Queue d={d} />}
       {tab === "review" && mentor && <Approvals copies={d.review} />}
+      {tab === "reeval" && mentor && reevals.data && <Reevals items={reevals.data} />}
       {tab === "calls" && mentor && <MentorCallsTab />}
       {tab === "team" && mentor && <Team d={d} />}
     </div>
@@ -703,6 +716,152 @@ function ApprovalCard({ c }: { c: CopyCard }) {
           Send back
         </button>
       </div>
+    </li>
+  );
+}
+
+// ---------- Re-evaluation (mentors) ----------
+
+function Reevals({ items }: { items: ReevalCard[] }) {
+  if (!items.length)
+    return <p className="text-sm text-muted-foreground">No re-evaluation requests.</p>;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Students ask within a week of getting a copy back. Look at the answer and the checked copy
+        again, then keep or change the marks and tell them why. You can add a new checked PDF. The
+        student hears on Telegram, and test ranks follow the new marks.
+      </p>
+      <ul className="space-y-3">
+        {items.map((r) => (
+          <ReevalItem key={r.id} r={r} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ReevalItem({ r }: { r: ReevalCard }) {
+  const qc = useQueryClient();
+  const c = r.copy;
+  const [marks, setMarks] = useState(r.old_marks === null ? "" : String(r.old_marks));
+  const [reply, setReply] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function send() {
+    setBusy(true);
+    try {
+      let path: string | null = null;
+      if (file) {
+        if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name))
+          throw new Error(`${file.name} isn't a PDF.`);
+        const up = await reevalUploadUrl({ data: { reeval_id: r.id } });
+        const { error } = await supabase.storage
+          .from("aw-copies")
+          .uploadToSignedUrl(up.path, up.token, file, { contentType: "application/pdf" });
+        if (error) throw new Error(error.message);
+        path = up.path;
+      }
+      await decideReeval({
+        data: { reeval_id: r.id, marks: Number(marks), reply, checked_path: path },
+      });
+      toast.success(`${c.code} answered. The student has been told.`);
+      await qc.invalidateQueries({ queryKey: REEVAL_DESK_KEY });
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="rounded-2xl border border-border/60 bg-white/80 dark:bg-black/30 p-3 space-y-3">
+      <CopyHead c={c} />
+      <p className="text-sm">
+        <span className="font-semibold">
+          {r.old_marks ?? "?"}/{c.max_marks} marks
+        </span>{" "}
+        by {c.evaluator ?? "an evaluator"} · asked {when(r.created_at)}
+      </p>
+      {r.own && (
+        <p className="rounded-xl bg-amber-50 p-2 text-sm dark:bg-amber-950/40">
+          You checked or approved this copy, so another mentor should answer it.
+        </p>
+      )}
+      <blockquote className="whitespace-pre-wrap rounded-xl bg-muted/60 p-2 text-sm">
+        <span className="font-semibold">The student asks: </span>
+        {r.reason}
+      </blockquote>
+      {c.feedback && (
+        <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+          <span className="font-semibold">Feedback given: </span>
+          {c.feedback}
+        </p>
+      )}
+      {c.model && <ModelAnswer m={c.model} />}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => void openCopy(c.id, "answer")}
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold"
+        >
+          <Download className="h-4 w-4" /> Answer
+        </button>
+        <button
+          type="button"
+          onClick={() => void openCopy(c.id, "checked")}
+          className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold"
+        >
+          <CheckCircle2 className="h-4 w-4" /> Checked copy
+        </button>
+        <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold">
+          <FileUp className="h-4 w-4" />
+          {file ? file.name : "New checked PDF (optional)"}
+          <input
+            type="file"
+            accept="application/pdf,.pdf"
+            className="sr-only"
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-sm">
+          <span className="block text-xs text-muted-foreground">Marks after looking again</span>
+          <input
+            inputMode="decimal"
+            value={marks}
+            onChange={(e) => setMarks(e.target.value)}
+            className="h-10 w-24 rounded-xl border border-border bg-background px-3"
+          />
+        </label>
+        <span className="pb-2 text-sm">
+          out of <b>{c.max_marks}</b>
+        </span>
+      </div>
+      <textarea
+        value={reply}
+        onChange={(e) => setReply(e.target.value)}
+        rows={3}
+        maxLength={3000}
+        className="w-full rounded-xl border border-border bg-background p-3 text-sm"
+        placeholder="Reply for the student: what you looked at, and why the marks stay or change"
+      />
+      <button
+        type="button"
+        disabled={busy || !marks.trim() || !reply.trim()}
+        onClick={() => void send()}
+        className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white disabled:opacity-50"
+      >
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        {r.old_marks !== null && marks.trim() && Number(marks) === r.old_marks
+          ? "Keep marks and reply"
+          : "Change marks and reply"}
+      </button>
     </li>
   );
 }

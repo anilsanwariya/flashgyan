@@ -17,6 +17,8 @@ import {
   adminSaveQuestion,
 } from "@/lib/aw-copies.functions";
 import { adminGetModels, adminSaveModel } from "@/lib/aw-model.functions";
+import { adminGetReevals } from "@/lib/aw-reeval.functions";
+import { reevalOutcome } from "@/lib/aw-reeval";
 import { COPY_STATUS_TEXT, istDay, type CopyStatus } from "@/lib/aw-copies";
 import type { QuestionView } from "@/lib/aw-copies.server";
 import type { Plan } from "@/lib/aw-plans.server";
@@ -577,9 +579,10 @@ export function CopiesSection() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        Evaluators and mentors check copies in their own dashboards (coming next). Here you can see
-        every copy and open it.
+        Evaluators and mentors check copies on the checking page. Here you can see every copy and
+        open it.
       </p>
+      <AdminReevals />
       <div className="flex flex-wrap gap-2">
         {COPY_FILTERS.map((f) => (
           <Button
@@ -646,5 +649,53 @@ export function CopiesSection() {
         </div>
       )}
     </div>
+  );
+}
+
+// Re-evaluation requests: mentors answer them on the checking page.
+function AdminReevals() {
+  const [status, setStatus] = useState<"open" | "done" | "all">("open");
+  const q = useQuery({
+    queryKey: ["aw-admin-reevals", status],
+    queryFn: () => adminGetReevals({ data: { status } }),
+  });
+  if (!q.data?.ready) return null;
+  return (
+    <section className="space-y-2 rounded-2xl border border-border bg-card p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="mr-auto font-semibold">Re-evaluation requests</h3>
+        {(["open", "done", "all"] as const).map((f) => (
+          <Button
+            key={f}
+            size="sm"
+            variant={f === status ? "default" : "outline"}
+            onClick={() => setStatus(f)}
+          >
+            {f === "open" ? "Waiting" : f === "done" ? "Answered" : "All"}
+          </Button>
+        ))}
+      </div>
+      {!q.data.reevals.length ? (
+        <p className="text-sm text-muted-foreground">None.</p>
+      ) : (
+        <ul className="divide-y divide-border text-sm">
+          {q.data.reevals.map((r) => (
+            <li key={r.id} className="space-y-1 py-2">
+              <div className="flex flex-wrap gap-x-3">
+                <span className="font-mono text-xs font-bold">{r.code}</span>
+                <span>{r.student}</span>
+                <span className="text-muted-foreground">
+                  {r.status === "open"
+                    ? `Waiting since ${new Date(r.created_at).toLocaleDateString("en-IN")}`
+                    : `${reevalOutcome(r)}${r.mentor ? ` · by ${r.mentor}` : ""}`}
+                </span>
+              </div>
+              <p className="whitespace-pre-wrap text-muted-foreground">{r.reason}</p>
+              {r.reply && <p className="whitespace-pre-wrap">Reply: {r.reply}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

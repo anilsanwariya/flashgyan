@@ -836,3 +836,27 @@ buying without a coupon works, coupons say they're not switched on, and invoices
 offered. Invoices appear once the legal name, GSTIN, address and state are saved in
 Admin → Coupons & invoices. A paid sale may go slightly over a coupon's use limit when
 several students pay at once. Refunds still need a credit note made by hand.
+
+## ADR-043: Re-evaluation is once per copy, answered by another mentor (17 December 2026)
+
+**Decision:** A student can ask for a re-evaluation of any checked copy (daily answer,
+full answer sheet or test sheet) once, within 7 days of getting it back, with a reason of
+at least 20 characters. Mentors see open requests in a Re-evaluation tab on the checking
+page with the reason, the marks given, the answer and the checked copy. A mentor answers
+by giving the marks after looking again (the same marks keep them), a reply, and
+optionally a new checked PDF. The mentor who checked or approved the copy can't answer it
+while another mentor is active. The copy's marks (and checked PDF, if replaced) change in
+place; the request keeps the marks before and after and the earlier file's path. The
+student sees the outcome and reply under the copy, and a linked Telegram gets the message
+and the new PDF. It is free and earns the mentor nothing extra.
+
+**Reason:** a single, time-limited request with a reason keeps the load predictable
+while giving students a fair second look. A different mentor makes the second look
+independent. Changing the marks in place keeps one score per copy, so progress charts and
+test ranks need no special case.
+
+**Consequence:** migration `20261231200000_answer_writing_reevaluations.sql` (after the
+coupons and invoices migration; safe to re-run) adds `aw_reevals`. Until it runs, students
+aren't offered re-evaluation and mentors don't see the tab. The admin sees requests,
+waiting and answered, above the copies list in Admin → Copies. A test's ranks can change
+after results are out if a re-evaluation changes a sheet's marks.
