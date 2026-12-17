@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { FileDown, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +21,9 @@ import { CopiesSection, QuestionsSection } from "@/components/aw-admin-questions
 import { StaffSection } from "@/components/aw-admin-staff";
 import { CallsSection } from "@/components/aw-admin-calls";
 import { SeriesSection } from "@/components/aw-admin-series";
+import { CouponsSection } from "@/components/aw-admin-coupons";
+import { saveBase64File } from "@/lib/save-file";
+import { adminGetInvoice } from "@/lib/aw-invoice.functions";
 
 const rupees = (paise: number) =>
   `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -33,7 +36,7 @@ const dateText = (iso: string | null) =>
 export function AnswerWritingAdmin({
   section,
 }: {
-  section: "questions" | "copies" | "plans" | "series" | "sales" | "staff" | "calls";
+  section: "questions" | "copies" | "plans" | "series" | "sales" | "coupons" | "staff" | "calls";
 }) {
   const plans = useQuery({ queryKey: ["aw-admin-plans"], queryFn: () => adminGetPlans() });
   return (
@@ -66,6 +69,8 @@ export function AnswerWritingAdmin({
         <SeriesSection />
       ) : section === "staff" ? (
         <StaffSection />
+      ) : section === "coupons" ? (
+        <CouponsSection plans={plans.data?.plans ?? []} />
       ) : section === "plans" ? (
         <PlansSection plans={plans.data?.plans ?? []} ready={Boolean(plans.data?.ready)} />
       ) : (
@@ -338,6 +343,15 @@ function SalesSection({ plans }: { plans: Plan[] }) {
     }
   }
 
+  async function invoice(id: string) {
+    try {
+      const f = await adminGetInvoice({ data: { id } });
+      saveBase64File(f.base64, f.filename);
+    } catch (e) {
+      toast.error(errText(e));
+    }
+  }
+
   const revenue = (sales.data ?? [])
     .filter((s) => s.source === "razorpay" && (s.status === "active" || s.status === "expired"))
     .reduce((n, s) => n + s.amount_paise, 0);
@@ -423,8 +437,18 @@ function SalesSection({ plans }: { plans: Plan[] }) {
                   <tr key={s.id} className="border-t border-border align-top">
                     <td className="p-2">{s.student}</td>
                     <td className="p-2">{s.plan.name}</td>
-                    <td className="p-2">
-                      {s.source === "admin" ? "Given" : rupees(s.amount_paise)}
+                    <td className="p-2 whitespace-nowrap">
+                      {s.source === "admin"
+                        ? "Given"
+                        : s.source === "coupon"
+                          ? "Free (coupon)"
+                          : rupees(s.amount_paise)}
+                      {s.coupon_code && (
+                        <div className="text-xs text-muted-foreground">
+                          {s.coupon_code}
+                          {s.discount_paise ? `, ${rupees(s.discount_paise)} off` : ""}
+                        </div>
+                      )}
                     </td>
                     <td className="p-2 capitalize">
                       {s.status}
@@ -437,8 +461,19 @@ function SalesSection({ plans }: { plans: Plan[] }) {
                     </td>
                     <td className="p-2 font-mono text-xs">
                       {s.razorpay_payment_id ?? s.razorpay_order_id ?? ""}
+                      {s.invoice_no && <div className="font-sans">{s.invoice_no}</div>}
                     </td>
                     <td className="p-2 whitespace-nowrap">
+                      {s.source === "razorpay" && s.status !== "pending" && s.amount_paise > 0 && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Download invoice"
+                          onClick={() => void invoice(s.id)}
+                        >
+                          <FileDown className="h-4 w-4" />
+                        </Button>
+                      )}
                       {(s.status === "active" || s.status === "expired") && (
                         <>
                           {s.source === "razorpay" && (

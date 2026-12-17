@@ -299,7 +299,7 @@ function Admin() {
         <AnswerWritingAdmin
           section={
             section.slice(3) as
-              "questions" | "copies" | "plans" | "series" | "sales" | "staff" | "calls"
+              "questions" | "copies" | "plans" | "series" | "sales" | "coupons" | "staff" | "calls"
           }
         />
       ) : section === "users" ? (

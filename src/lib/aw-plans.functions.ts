@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type {
   CheckoutOrder,
+  FreeOrder,
   MyAnswerWriting,
   Plan,
   Sale,
@@ -41,9 +42,21 @@ export const getMyAnswerWriting = createServerFn({ method: "GET" })
 
 export const startPlanPurchase = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ plan_id: z.string().uuid() }).parse(d))
-  .handler(async ({ data, context }): Promise<CheckoutOrder> =>
-    (await server()).createOrder(context.userId, data.plan_id),
+  .inputValidator((d: unknown) =>
+    z.object({ plan_id: z.string().uuid(), coupon: z.string().trim().max(40).optional() }).parse(d),
+  )
+  .handler(async ({ data, context }): Promise<CheckoutOrder | FreeOrder> =>
+    (await server()).createOrder(context.userId, data.plan_id, data.coupon),
+  );
+
+// The price after a coupon, before checkout. The order checks it again.
+export const checkPlanCoupon = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ plan_id: z.string().uuid(), code: z.string().trim().min(1).max(40) }).parse(d),
+  )
+  .handler(async ({ data, context }) =>
+    (await server()).couponForPlan(context.userId, data.plan_id, data.code),
   );
 
 export const confirmPlanPayment = createServerFn({ method: "POST" })

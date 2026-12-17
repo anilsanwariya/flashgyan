@@ -15,8 +15,9 @@ import type { Plan } from "@/lib/aw-plans.server";
 import { AnswerDesk } from "@/components/aw-student-desk";
 import { MyCalls } from "@/components/aw-student-calls";
 import { useStudentUser } from "@/hooks/use-student";
-import { useCheckout } from "@/components/aw-checkout";
+import { BuyButton } from "@/components/aw-checkout";
 import { TestSeriesSection } from "@/components/aw-student-series";
+import { MyPurchases } from "@/components/aw-student-purchases";
 
 export const Route = createFileRoute("/answer-writing")({
   head: () => ({
@@ -159,6 +160,8 @@ function AnswerWritingPage() {
         </section>
 
         <TestSeriesSection signedIn={Boolean(user)} />
+
+        {user && <MyPurchases />}
       </main>
     </div>
   );
@@ -212,9 +215,6 @@ function PlanCard({
   payments: boolean;
   signedIn: boolean;
 }) {
-  const { buy, busy: busyId } = useCheckout(signedIn);
-  const busy = busyId === plan.id;
-
   return (
     <article className="flex flex-col rounded-3xl border border-border/50 bg-white/80 dark:bg-black/30 p-5 shadow-sm">
       <h3 className="text-lg font-extrabold">{plan.name}</h3>
@@ -234,18 +234,12 @@ function PlanCard({
           </li>
         ))}
       </ul>
-      <button
-        type="button"
-        disabled={busy || !payments}
-        onClick={() => void buy(plan.id)}
-        className="mt-5 h-12 rounded-2xl bg-teal-700 text-white font-bold disabled:opacity-60 active:scale-[0.98] transition-all"
-      >
-        {!payments
-          ? "Payments open soon"
-          : busy
-            ? "Opening…"
-            : `Buy for ${rupees(plan.price_paise)}`}
-      </button>
+      <BuyButton
+        planId={plan.id}
+        price={plan.price_paise}
+        payments={payments}
+        signedIn={signedIn}
+      />
     </article>
   );
 }

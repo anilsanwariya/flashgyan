@@ -78,6 +78,13 @@ function must check the role** (checked for every function on 14 December 2026).
 - The `aw_` tables are closed to the public and signed-in keys; students read their own
   plans only through server functions that use their verified user id.
 - Refunds are made by hand in Razorpay, then recorded in Admin → Sales, which ends the plan.
+- A coupon is checked again on the server when the order starts (the price shown before
+  is only a preview), and the order is made for the price after it, so the webhook's amount
+  check covers the discount. A coupon that makes a purchase free claims its use within the
+  limit in one conditional update before the plan starts; a paid one counts after payment.
+- Invoices are made on the server for the student's own paid purchases only (the admin's
+  download checks the admin role and authenticator). Seller details, coupons and invoice
+  counters are service role only.
 
 ### Answer copies
 
