@@ -346,6 +346,7 @@ function Team({ team }: { team: NonNullable<AwOverview["team"]> }) {
               <th className="p-2 text-right">Late</th>
               <th className="p-2 text-right">Done this week</th>
               <th className="p-2 text-right">Done in all</th>
+              <th className="p-2 text-right">Rating</th>
             </tr>
           </thead>
           <tbody>
@@ -367,6 +368,11 @@ function Team({ team }: { team: NonNullable<AwOverview["team"]> }) {
                 </td>
                 <td className="p-2 text-right tabular-nums">{m.done_week}</td>
                 <td className="p-2 text-right tabular-nums">{m.done}</td>
+                <td className="p-2 text-right tabular-nums whitespace-nowrap">
+                  {m.rating?.average != null
+                    ? `${m.rating.average.toFixed(1)} ★ (${m.rating.count})`
+                    : "—"}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -878,3 +878,26 @@ last month avoids a month-start dip looking like a fall.
 
 **Consequence:** no migration. If purchases grow past about 20,000 rows, the sales part
 should move to a database view or a daily summary table.
+
+## ADR-045: Daily answers are counted per question; copies carry a paper, subject, chat and rating (17 December 2026)
+
+**Decision:** students can send daily answers to any questions, not only the day's posted
+ones. They pick a paper and subject from a list the admin edits, add files, and say how
+many questions each file holds ("continues" for a page that carries on an answer); each
+question uses one of the day's answers, counted from copies started that India day. A
+posted question is always one. Full answer sheets still use one check each and ask for a
+paper and subject (or the whole paper) but no count; test sheets ask for neither. Each
+copy has a text chat with its evaluator and the mentors, open until 14 days after it is
+checked, with team replies sent on Telegram; and the student can give 1–5 stars with a
+comment for 7 days after it comes back. Evaluators are paid the daily rate per question.
+
+**Reason:** students practise from books and coaching material as much as from our
+questions, and a photo per question or one PDF of several is how they write. Counting per
+question keeps the plan's daily number meaningful. Chat on the copy answers small doubts
+without a call; ratings give mentors a signal on each checker.
+
+**Consequence:** migration 20261231210000 adds `aw_subjects` (with a starting RAS Mains
+list), the copy columns `paper`, `subject`, `question_count` and `parts`, `aw_messages`,
+`aw_chat_seen` and `aw_ratings`. Before it runs, uploads work as before (no paper or own
+questions, one answer per copy), and chats and ratings stay hidden. A copy of a student's
+own questions is read by the AI pre-check and audit as a sheet of several questions.

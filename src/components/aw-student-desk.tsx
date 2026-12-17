@@ -8,6 +8,8 @@ import { ArrowDown, ArrowUp, FileText, Loader2, Paperclip, Send, X } from "lucid
 import { supabase } from "@/integrations/supabase/client";
 import { getMyCopyUrl, getStudentDesk, startCopy, submitCopy } from "@/lib/aw-copies.functions";
 import { COPY_STATUS_TEXT, MAX_COPY_PAGES } from "@/lib/aw-copies";
+import { MAX_QUESTIONS_PER_FILE, WHOLE_PAPER, chatOpen } from "@/lib/aw-copy-rules";
+import { ChatBox, RatingBox } from "@/components/aw-copy-chat";
 import { getMyModelAnswers } from "@/lib/aw-model.functions";
 import type { StudentModel } from "@/lib/aw-model.server";
 import { ProgressPanel } from "@/components/aw-progress";
@@ -28,9 +30,11 @@ const shortDay = (iso: string) =>
   });
 
 type Target =
-  | { kind: "daily"; question_id: string }
+  | { kind: "daily"; question_id?: string }
   | { kind: "paper"; title: string }
   | { kind: "test"; test_id: string };
+
+type SubjectOption = { paper: string; subject: string };
 
 export function AnswerDesk() {
   const desk = useQuery({ queryKey: ["aw-desk"], queryFn: () => getStudentDesk() });
@@ -58,15 +62,48 @@ export function AnswerDesk() {
       {d.daily_allowance > 0 && (
         <section>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="font-extrabold">Today's questions · {dayText(d.today)}</h3>
+            <h3 className="font-extrabold">Daily answers · {dayText(d.today)}</h3>
             <span className="text-sm text-muted-foreground">
               {d.daily_left} of {d.daily_allowance} answer{d.daily_allowance === 1 ? "" : "s"} left
               today
             </span>
           </div>
+          {d.subjects.length > 0 && (
+            <div className="mt-3 rounded-2xl border border-border/60 bg-white/70 p-4 dark:bg-black/20">
+              <h4 className="font-semibold">Send answers to any questions</h4>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Ours below, a book's, or your own. Add a photo per question or one PDF of several,
+                and say how many questions each file has. Each question uses one of today's answers.
+              </p>
+              {open === "own" ? (
+                <Uploader
+                  target={{ kind: "daily" }}
+                  subjects={d.subjects}
+                  countLeft={d.daily_left}
+                  onDone={() => setOpen(null)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  disabled={d.daily_left <= 0}
+                  onClick={() => setOpen("own")}
+                  className="mt-3 h-10 rounded-xl bg-teal-700 px-4 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  {d.daily_left <= 0 ? "Today's answers are used" : "Send answers"}
+                </button>
+              )}
+            </div>
+          )}
+          {d.questions.length > 0 && (
+            <h4 className="mt-4 font-semibold">
+              {d.subjects.length > 0 ? "Today's questions from us" : "Today's questions"}
+            </h4>
+          )}
           {d.questions.length === 0 ? (
             <p className="mt-2 text-sm text-muted-foreground">
-              Today's questions aren't up yet. Check back later today.
+              {d.subjects.length > 0
+                ? "Our questions for today aren't up yet. You can still send answers to your own."
+                : "Today's questions aren't up yet. Check back later today."}
             </p>
           ) : (
             <ul className="mt-3 space-y-3">
@@ -111,6 +148,7 @@ export function AnswerDesk() {
                       (open === q.id ? (
                         <Uploader
                           target={{ kind: "daily", question_id: q.id }}
+                          subjects={d.subjects}
                           onDone={() => setOpen(null)}
                         />
                       ) : (
@@ -120,7 +158,7 @@ export function AnswerDesk() {
                           onClick={() => setOpen(q.id)}
                           className="mt-3 h-10 rounded-xl bg-teal-700 px-4 text-sm font-bold text-white disabled:opacity-50"
                         >
-                          {d.daily_left <= 0 ? "Today's answers are used" : "Send your answer"}
+                          {d.daily_left <= 0 ? "Today's answers are used" : "Answer this"}
                         </button>
                       ))}
                   </li>
@@ -147,6 +185,8 @@ export function AnswerDesk() {
           {open === "paper" ? (
             <Uploader
               target={{ kind: "paper", title: paperTitle }}
+              subjects={d.subjects}
+              wholePaper
               onDone={() => {
                 setOpen(null);
                 setPaperTitle("");
@@ -167,17 +207,46 @@ export function AnswerDesk() {
 
       <PastModels models={past} />
       <ProgressPanel copies={d.copies} />
-      <MyCopies copies={d.copies} />
+      <MyCopies copies={d.copies} extras={d.extras_ready} />
     </div>
   );
 }
 
 // Joins the photos or PDF into the copy and sends it; also used for test
-// series answer sheets.
-export function Uploader({ target, onDone }: { target: Target; onDone: () => void }) {
+// series answer sheets. With `subjects` it asks for the paper and subject; with
+// `countLeft` (answers to the student's own questions) each file says how many
+// questions it holds, and each question uses one of today's answers.
+export function Uploader({
+  target,
+  onDone,
+  subjects = [],
+  wholePaper = false,
+  countLeft,
+}: {
+  target: Target;
+  onDone: () => void;
+  subjects?: SubjectOption[];
+  wholePaper?: boolean;
+  countLeft?: number;
+}) {
   const qc = useQueryClient();
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<{ file: File; questions: number }[]>([]);
+  const [paper, setPaper] = useState("");
+  const [subject, setSubject] = useState("");
   const [step, setStep] = useState("");
+  const counting = countLeft !== undefined;
+  const asks = subjects.length > 0 && target.kind !== "test";
+  const papers = [...new Set(subjects.map((x) => x.paper))];
+  const paperSubjects = subjects.filter((x) => x.paper === paper).map((x) => x.subject);
+  const total = files.reduce((n, f) => n + f.questions, 0);
+  const countProblem = !counting
+    ? null
+    : files.length && files[0].questions < 1
+      ? "The first file must start a question."
+      : total > countLeft
+        ? `That's ${total} questions; you have ${countLeft} left today.`
+        : null;
+  const ready = files.length > 0 && (!asks || (paper && subject)) && !countProblem;
 
   function move(i: number, by: number) {
     const next = [...files];
@@ -189,24 +258,40 @@ export function Uploader({ target, onDone }: { target: Target; onDone: () => voi
   async function send() {
     try {
       setStep("Getting your copy code…");
-      const started = await startCopy({ data: target });
+      const data = target.kind === "test" || !asks ? target : { ...target, paper, subject };
+      const started = await startCopy({ data });
       setStep(`Making ${started.code}.pdf…`);
       const { buildCopyPdf } = await import("@/lib/aw-pdf");
-      const pdf = await buildCopyPdf(files, started.code);
+      const pdf = await buildCopyPdf(
+        files.map((f) => f.file),
+        started.code,
+      );
       setStep("Uploading…");
       const { error } = await supabase.storage
         .from("aw-copies")
         .uploadToSignedUrl(
           started.upload.path,
           started.upload.token,
-          new Blob([pdf as Uint8Array<ArrayBuffer>], { type: "application/pdf" }),
+          new Blob([pdf.bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }),
           {
             contentType: "application/pdf",
           },
         );
       if (error) throw new Error(error.message);
       setStep("Sending…");
-      await submitCopy({ data: { copy_id: started.copy_id } });
+      await submitCopy({
+        data: {
+          copy_id: started.copy_id,
+          ...(counting
+            ? {
+                parts: files.map((f, i) => ({
+                  pages: pdf.filePages[i],
+                  questions: f.questions,
+                })),
+              }
+            : {}),
+        },
+      });
       toast.success(`Sent as ${started.code}. You'll be told when it's checked.`);
       await qc.invalidateQueries({ queryKey: ["aw-desk"] });
       await qc.invalidateQueries({ queryKey: ["aw-models"] });
@@ -220,11 +305,53 @@ export function Uploader({ target, onDone }: { target: Target; onDone: () => voi
     }
   }
 
+  const selectClass = "h-10 w-full rounded-xl border border-input bg-background px-2 text-sm";
   return (
     <div className="mt-3 space-y-3 rounded-xl border border-dashed border-teal-300 p-3">
+      {asks && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="text-xs font-semibold">
+            Paper
+            <select
+              value={paper}
+              onChange={(e) => {
+                setPaper(e.target.value);
+                setSubject("");
+              }}
+              className={`mt-1 ${selectClass}`}
+            >
+              <option value="">Choose the paper</option>
+              {papers.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-semibold">
+            Subject
+            <select
+              value={subject}
+              disabled={!paper}
+              onChange={(e) => setSubject(e.target.value)}
+              className={`mt-1 ${selectClass}`}
+            >
+              <option value="">Choose the subject</option>
+              {wholePaper && <option value={WHOLE_PAPER}>{WHOLE_PAPER}</option>}
+              {paperSubjects.map((x) => (
+                <option key={x} value={x}>
+                  {x}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       <p className="text-xs text-muted-foreground">
-        Photos of each page in order, or one PDF (up to {MAX_COPY_PAGES} pages). Every page gets
-        your copy's code.
+        {counting
+          ? `Photos or PDFs in order (up to ${MAX_COPY_PAGES} pages in all). For each file, pick how many questions it has, or "continues" if it carries on the answer before it.`
+          : `Photos of each page in order, or one PDF (up to ${MAX_COPY_PAGES} pages).`}{" "}
+        Every page gets your copy's code.
       </p>
       <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-semibold">
         <Paperclip className="h-4 w-4" /> Add photos or PDF
@@ -234,17 +361,39 @@ export function Uploader({ target, onDone }: { target: Target; onDone: () => voi
           accept="image/jpeg,image/png,image/webp,application/pdf"
           className="sr-only"
           onChange={(e) => {
-            setFiles([...files, ...Array.from(e.target.files ?? [])]);
+            const added = Array.from(e.target.files ?? []).map((file) => ({ file, questions: 1 }));
+            setFiles([...files, ...added]);
             e.target.value = "";
           }}
         />
       </label>
       {files.length > 0 && (
-        <ol className="space-y-1 text-sm">
+        <ol className="space-y-1.5 text-sm">
           {files.map((f, i) => (
-            <li key={`${f.name}-${i}`} className="flex items-center gap-2">
+            <li key={`${f.file.name}-${i}`} className="flex flex-wrap items-center gap-2">
               <span className="w-5 text-right text-muted-foreground">{i + 1}.</span>
-              <span className="min-w-0 flex-1 truncate">{f.name}</span>
+              <span className="min-w-0 flex-1 truncate">{f.file.name}</span>
+              {counting && (
+                <select
+                  aria-label={`Questions in ${f.file.name}`}
+                  value={f.questions}
+                  onChange={(e) =>
+                    setFiles(
+                      files.map((g, j) =>
+                        j === i ? { ...g, questions: Number(e.target.value) } : g,
+                      ),
+                    )
+                  }
+                  className="h-8 rounded-lg border border-input bg-background px-1.5 text-xs"
+                >
+                  {i > 0 && <option value={0}>Continues</option>}
+                  {Array.from({ length: MAX_QUESTIONS_PER_FILE }, (_, k) => k + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {n} question{n === 1 ? "" : "s"}
+                    </option>
+                  ))}
+                </select>
+              )}
               <button
                 type="button"
                 aria-label="Move up"
@@ -272,10 +421,18 @@ export function Uploader({ target, onDone }: { target: Target; onDone: () => voi
           ))}
         </ol>
       )}
+      {counting && files.length > 0 && (
+        <p
+          className={`text-sm font-semibold ${countProblem ? "text-destructive" : "text-teal-800 dark:text-teal-200"}`}
+        >
+          {countProblem ??
+            `${total} question${total === 1 ? "" : "s"}: uses ${total} of your ${countLeft} answers left today.`}
+        </p>
+      )}
       <div className="flex gap-2">
         <button
           type="button"
-          disabled={!files.length || Boolean(step)}
+          disabled={!ready || Boolean(step)}
           onClick={() => void send()}
           className="inline-flex h-10 items-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-bold text-white disabled:opacity-50"
         >
@@ -335,7 +492,14 @@ function PastModels({ models }: { models: StudentModel[] }) {
   );
 }
 
-function MyCopies({ copies }: { copies: Awaited<ReturnType<typeof getStudentDesk>>["copies"] }) {
+function MyCopies({
+  copies,
+  extras,
+}: {
+  copies: Awaited<ReturnType<typeof getStudentDesk>>["copies"];
+  // Chats and ratings are switched on.
+  extras: boolean;
+}) {
   if (!copies.length) return null;
   async function open(id: string, which: "answer" | "checked") {
     try {
@@ -353,7 +517,19 @@ function MyCopies({ copies }: { copies: Awaited<ReturnType<typeof getStudentDesk
           <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 text-sm">
             <span className="font-mono text-xs font-bold">{c.code}</span>
             <span className="min-w-0 flex-1 truncate">
-              {c.kind !== "daily" ? c.title : (c.question_title ?? "Daily answer")}
+              {c.kind !== "daily" ? c.title : (c.question_title ?? (c.title || "Daily answer"))}
+              {(c.paper || c.question_count > 1) && (
+                <span className="block truncate text-xs text-muted-foreground">
+                  {[
+                    c.paper && c.subject ? `${c.paper} · ${c.subject}` : c.paper,
+                    c.kind === "daily" && c.question_count > 1
+                      ? `${c.question_count} questions`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
             </span>
             <span className="text-xs text-muted-foreground">
               {c.status === "checked" && c.marks !== null
@@ -381,7 +557,13 @@ function MyCopies({ copies }: { copies: Awaited<ReturnType<typeof getStudentDesk
                 {c.feedback}
               </p>
             )}
+            {extras && c.status === "checked" && <RatingBox copy={c} />}
             {c.status === "checked" && <ReevalBox copyId={c.id} code={c.code} />}
+            {extras && (chatOpen(c) || c.unread > 0) && (
+              <div className="basis-full">
+                <ChatBox copyId={c.id} unread={c.unread} />
+              </div>
+            )}
           </li>
         ))}
       </ul>

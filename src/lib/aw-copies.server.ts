@@ -8,6 +8,17 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { myAnswerWriting, studentNames, type Subscription } from "@/lib/aw-plans.server";
 import { testForStudent } from "@/lib/aw-series.server";
 import {
+  NO_EXTRAS,
+  copyExtras,
+  dailyUsedToday,
+  listSubjects,
+  pickedSubject,
+  setCopyExtras,
+  type CopyExtras,
+  type Subject,
+} from "@/lib/aw-copy-extras.server";
+import { partsProblem, totalQuestions, type CopyPart } from "@/lib/aw-copy-rules";
+import {
   MAX_COPY_BYTES,
   MAX_COPY_PAGES,
   dailyLeft,
@@ -94,7 +105,13 @@ export async function logEvent(copyId: string, actor: string | null, action: str
 
 // ---------- Students ----------
 
-export type CopyView = Copy & { question_title: string | null };
+export type CopyView = Copy & CopyExtras & { question_title: string | null };
+
+// A student's copy: with unseen team messages and their rating.
+export type StudentCopy = CopyView & {
+  unread: number;
+  rating: { stars: number; comment: string; updated_at: string } | null;
+};
 
 export type StudentDesk = {
   ready: boolean;
@@ -104,7 +121,11 @@ export type StudentDesk = {
   daily_allowance: number;
   daily_left: number;
   paper_credits: number;
-  copies: CopyView[];
+  // The papers and subjects to pick from (empty before the migration).
+  subjects: Pick<Subject, "paper" | "subject">[];
+  // Chats and ratings are switched on (the migration has run).
+  extras_ready: boolean;
+  copies: StudentCopy[];
 };
 
 export async function studentDesk(userId: string): Promise<StudentDesk> {
@@ -117,6 +138,8 @@ export async function studentDesk(userId: string): Promise<StudentDesk> {
     daily_allowance: mine.daily_answers,
     daily_left: 0,
     paper_credits: mine.paper_credits,
+    subjects: [],
+    extras_ready: false,
     copies: [],
   };
   if (!mine.ready) return empty;
@@ -140,12 +163,19 @@ export async function studentDesk(userId: string): Promise<StudentDesk> {
     (q) => mine.daily_answers > 0 && questionForPlans(q.plan_ids, planIds),
   );
   const byQuestion = new Map(copies.filter((c) => c.question_id).map((c) => [c.question_id!, c]));
-  const answered = todays.filter((q) => {
-    const c = byQuestion.get(q.id);
-    return c && c.status !== "draft";
-  }).length;
+  const sent = copies.filter((c) => c.status !== "draft");
 
-  const titles = await questionTitles(copies.map((c) => c.question_id).filter(Boolean) as string[]);
+  // Loaded when needed: the chat module reaches back into this one.
+  const chat = await import("@/lib/aw-chat.server");
+  const sentIds = sent.map((c) => c.id);
+  const [titles, used, subjects, extras, unread, ratings] = await Promise.all([
+    questionTitles(copies.map((c) => c.question_id).filter(Boolean) as string[]),
+    mine.daily_answers > 0 ? dailyUsedToday(userId) : Promise.resolve(0),
+    listSubjects(),
+    copyExtras(sentIds),
+    chat.studentUnread(userId, sentIds),
+    chat.myRatings(userId, sentIds),
+  ]);
   return {
     ready: true,
     today,
@@ -154,16 +184,19 @@ export async function studentDesk(userId: string): Promise<StudentDesk> {
       return { ...q, copy: c ? { id: c.id, code: c.code, status: c.status } : null };
     }),
     daily_allowance: mine.daily_answers,
-    daily_left: dailyLeft(mine.daily_answers, answered),
+    daily_left: dailyLeft(mine.daily_answers, used),
     paper_credits: mine.paper_credits,
-    copies: copies
-      .filter((c) => c.status !== "draft")
-      .map((c) => ({
-        ...c,
-        // Marks and the checked file show only once a mentor has approved them.
-        ...(c.status === "checked" ? {} : { marks: null, feedback: "", checked_path: null }),
-        question_title: c.question_id ? (titles.get(c.question_id) ?? null) : null,
-      })),
+    subjects: subjects.subjects.map(({ paper, subject }) => ({ paper, subject })),
+    extras_ready: subjects.ready,
+    copies: sent.map((c) => ({
+      ...c,
+      ...(extras.get(c.id) ?? NO_EXTRAS),
+      unread: unread.get(c.id) ?? 0,
+      rating: ratings.get(c.id) ?? null,
+      // Marks and the checked file show only once a mentor has approved them.
+      ...(c.status === "checked" ? {} : { marks: null, feedback: "", checked_path: null }),
+      question_title: c.question_id ? (titles.get(c.question_id) ?? null) : null,
+    })),
   };
 }
 
@@ -215,8 +248,8 @@ export type StartedCopy = {
 export async function startCopy(
   userId: string,
   input:
-    | { kind: "daily"; question_id: string }
-    | { kind: "paper"; title: string }
+    | { kind: "daily"; question_id?: string; paper?: string; subject?: string }
+    | { kind: "paper"; title: string; paper?: string; subject?: string }
     | { kind: "test"; test_id: string },
 ): Promise<StartedCopy> {
   const mine = await myAnswerWriting(userId);
@@ -227,6 +260,12 @@ export async function startCopy(
   let existing: Copy | null = null;
   let title = input.kind === "paper" ? input.title.trim() : "";
   let maxMarks: number | null = null;
+  const picked =
+    input.kind === "test"
+      ? null
+      : await pickedSubject(input.paper, input.subject, input.kind === "paper");
+  // A daily copy of the student's own questions (not one posted for today).
+  const ownQuestions = input.kind === "daily" && !input.question_id;
   if (input.kind === "test") {
     // A test's answer sheet: part of the series, no credit spent.
     const t = await testForStudent(mine.active, input.test_id, null);
@@ -243,8 +282,14 @@ export async function startCopy(
     subscriptionId = t.subscription_id;
     title = t.title;
     maxMarks = t.test.max_marks;
+  } else if (ownQuestions) {
+    if (!picked) throw new Error("Pick the paper and subject of your answers.");
+    await assertDailyLeft(userId, mine);
+    subscriptionId = mine.active.find((s) => s.plan.daily_answers > 0)?.id ?? "";
+    if (!subscriptionId) throw new Error("Your plan doesn't include daily answers.");
+    title = picked.subject;
   } else if (input.kind === "daily") {
-    const q = await todaysQuestionFor(mine.active, input.question_id);
+    const q = await todaysQuestionFor(mine.active, input.question_id!);
     const { data } = await db
       .from("aw_copies")
       .select(COPY_COLS)
@@ -270,7 +315,7 @@ export async function startCopy(
       .insert({
         user_id: userId,
         kind: input.kind,
-        question_id: input.kind === "daily" ? input.question_id : null,
+        question_id: input.kind === "daily" ? (input.question_id ?? null) : null,
         title,
         subscription_id: subscriptionId,
         ...(input.kind === "test" ? { test_id: input.test_id, max_marks: maxMarks } : {}),
@@ -280,6 +325,9 @@ export async function startCopy(
     if (error || !data) fail(error);
     copy = data as Copy;
   }
+  // Own questions can't be counted without the migration, so they need it;
+  // otherwise the paper and subject are kept when they can be.
+  if (picked) await setCopyExtras(copy.id, picked, ownQuestions);
   const path = `answers/${userId}/${copy.code}.pdf`;
   const up = await store().createSignedUploadUrl(path, { upsert: true });
   if (up.error || !up.data) fail(up.error);
@@ -326,29 +374,39 @@ async function todaysQuestionFor(
   return q;
 }
 
-async function assertDailyLeft(userId: string, mine: Awaited<ReturnType<typeof myAnswerWriting>>) {
-  const { data: qs } = await db.from("aw_questions").select("id").eq("day", istDay());
-  const ids = ((qs ?? []) as { id: string }[]).map((q) => q.id);
-  let answered = 0;
-  if (ids.length) {
-    const { count } = await db
-      .from("aw_copies")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", userId)
-      .neq("status", "draft")
-      .in("question_id", ids);
-    answered = count ?? 0;
-  }
-  if (dailyLeft(mine.daily_answers, answered) <= 0) {
+// Today's daily answers left, besides the copy being sent; stops when none
+// are. Each question in a daily copy uses one.
+async function assertDailyLeft(
+  userId: string,
+  mine: Awaited<ReturnType<typeof myAnswerWriting>>,
+  leaveOut?: string,
+): Promise<number> {
+  const left = dailyLeft(mine.daily_answers, await dailyUsedToday(userId, leaveOut));
+  if (left <= 0) {
     throw new Error(
-      `You've sent today's ${mine.daily_answers} answer${mine.daily_answers === 1 ? "" : "s"}. New questions come tomorrow.`,
+      `You've sent today's ${mine.daily_answers} answer${mine.daily_answers === 1 ? "" : "s"}. More tomorrow.`,
     );
   }
+  return left;
+}
+
+// A copy of the student's own questions counts for the day it was started
+// (with the midnight grace), like a posted question.
+function ownCopyDayOk(startedAt: string) {
+  return (
+    istDay(new Date(startedAt)) === istDay() || inGrace(istDay(new Date(startedAt)), startedAt)
+  );
 }
 
 // The PDF is up: check it and send the copy for checking. A full answer sheet
 // spends one paper credit here.
-export async function submitCopy(userId: string, copyId: string): Promise<Copy> {
+// `parts` says how many questions each file holds (daily copies; a posted
+// question is always one).
+export async function submitCopy(
+  userId: string,
+  copyId: string,
+  parts?: CopyPart[],
+): Promise<Copy> {
   const { data, error } = await db
     .from("aw_copies")
     .select(COPY_COLS)
@@ -362,10 +420,19 @@ export async function submitCopy(userId: string, copyId: string): Promise<Copy> 
 
   const pages = await checkUploadedPdf(copy.answer_path);
   const mine = await myAnswerWriting(userId);
-  if (copy.kind === "daily") {
+  let counted: CopyPart[] | null = null;
+  if (copy.kind === "daily" && !copy.question_id) {
+    if (!ownCopyDayOk(copy.created_at))
+      throw new Error("This copy was started on another day. Please send it again.");
+    const left = await assertDailyLeft(userId, mine, copy.id);
+    counted = parts?.length ? parts : [{ pages, questions: 1 }];
+    const problem = partsProblem(counted, { pages, maxQuestions: left });
+    if (problem) throw new Error(problem);
+  } else if (copy.kind === "daily") {
     const q = await todaysQuestionFor(mine.active, copy.question_id ?? "", copy.created_at);
     // Just after midnight it still counts for its own day, which was checked when it started.
-    if (q.day === istDay()) await assertDailyLeft(userId, mine);
+    if (q.day === istDay()) await assertDailyLeft(userId, mine, copy.id);
+    counted = [{ pages, questions: 1 }];
   } else if (copy.kind === "test") {
     const { data: t } = await db.from("aw_copies").select("test_id").eq("id", copy.id).single();
     await testForStudent(
@@ -382,6 +449,10 @@ export async function submitCopy(userId: string, copyId: string): Promise<Copy> 
   const moved = await store().move(copy.answer_path, finalPath);
   if (moved.error && !/exists/i.test(moved.error.message)) fail(moved.error);
 
+  // Counted before it's sent, so today's total is right the moment it is.
+  if (counted) {
+    await setCopyExtras(copy.id, { parts: counted, question_count: totalQuestions(counted) });
+  }
   const now = new Date().toISOString();
   const { data: updated, error: upError } = await db
     .from("aw_copies")
@@ -397,7 +468,13 @@ export async function submitCopy(userId: string, copyId: string): Promise<Copy> 
     .select(COPY_COLS)
     .maybeSingle();
   if (upError) fail(upError);
-  await logEvent(copy.id, userId, "submitted", `${pages} page${pages === 1 ? "" : "s"}`);
+  const n = counted ? totalQuestions(counted) : 0;
+  await logEvent(
+    copy.id,
+    userId,
+    "submitted",
+    `${pages} page${pages === 1 ? "" : "s"}${n > 1 ? `, ${n} questions` : ""}`,
+  );
   return (updated as Copy | null) ?? copy;
 }
 
@@ -563,14 +640,16 @@ export async function adminCopies(
     fail(error);
   }
   const copies = (data ?? []) as Copy[];
-  const [names, titles] = await Promise.all([
+  const [names, titles, extras] = await Promise.all([
     studentNames([...new Set(copies.map((c) => c.user_id))]),
     questionTitles(copies.map((c) => c.question_id).filter(Boolean) as string[]),
+    copyExtras(copies.map((c) => c.id)),
   ]);
   return {
     ready: true,
     copies: copies.map((c) => ({
       ...c,
+      ...(extras.get(c.id) ?? NO_EXTRAS),
       student: names.get(c.user_id) ?? c.user_id.slice(0, 8),
       question_title: c.question_id ? (titles.get(c.question_id) ?? null) : null,
     })),

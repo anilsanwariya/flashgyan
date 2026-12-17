@@ -22,6 +22,7 @@ import { reevalOutcome } from "@/lib/aw-reeval";
 import { COPY_STATUS_TEXT, istDay, type CopyStatus } from "@/lib/aw-copies";
 import type { QuestionView } from "@/lib/aw-copies.server";
 import type { Plan } from "@/lib/aw-plans.server";
+import { SubjectsEditor } from "@/components/aw-admin-subjects";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 const addDays = (day: string, n: number) => {
@@ -262,6 +263,7 @@ export function QuestionsSection({ plans }: { plans: Plan[] }) {
           </section>
         ))
       )}
+      <SubjectsEditor />
     </div>
   );
 }
@@ -625,7 +627,19 @@ export function CopiesSection() {
                       ? `Full sheet: ${c.title}`
                       : c.kind === "test"
                         ? `Test: ${c.title}`
-                        : (c.question_title ?? "Daily question")}
+                        : (c.question_title ?? (c.title || "Daily question"))}
+                    {(c.paper || c.question_count > 1) && (
+                      <div className="text-xs text-muted-foreground">
+                        {[
+                          c.paper && c.subject ? `${c.paper} · ${c.subject}` : c.paper,
+                          c.kind === "daily" && c.question_count > 1
+                            ? `${c.question_count} questions`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    )}
                   </td>
                   <td className="p-2">{c.pages}</td>
                   <td className="p-2 whitespace-nowrap">

@@ -1,7 +1,7 @@
 // The checking desk for evaluators and mentors: the queue of sent copies, the
 // copies they hold (download, check, upload, mark, send on), and for mentors
 // the approvals and the team's work.
-import { lazy, Suspense, useCallback, useState } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -12,6 +12,7 @@ import {
   Hand,
   Loader2,
   PenLine,
+  MessageCircle,
   RotateCcw,
   Send,
   Undo2,
@@ -36,6 +37,10 @@ import { PrecheckPanel, PrecheckResult } from "@/components/aw-precheck-panel";
 import { ModelAnswer } from "@/components/aw-model-answer";
 import { AuditPanel } from "@/components/aw-audit-panel";
 import { LOCK_HOURS, MAX_HELD, matchCheckedFiles } from "@/lib/aw-copies";
+import { CHAT_DAYS, partsText } from "@/lib/aw-copy-rules";
+import type { InboxItem } from "@/lib/aw-chat.server";
+import { getChatInbox } from "@/lib/aw-chat.functions";
+import { ChatBox, RatingText, Stars } from "@/components/aw-copy-chat";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 const rupees = (paise: number) =>
@@ -56,7 +61,10 @@ const REEVAL_DESK_KEY = ["aw-reeval-desk"];
 // The in-browser checker (pdf.js, pdf-lib), loaded only when opened.
 const Annotator = lazy(() => import("@/components/aw-annotator"));
 
-type Tab = "mine" | "queue" | "review" | "reeval" | "calls" | "team";
+type Tab = "mine" | "queue" | "messages" | "review" | "reeval" | "calls" | "team";
+const INBOX_KEY = ["aw-staff-inbox"];
+// Chats are switched on (the subjects, chat and ratings migration has run).
+const ChatOn = createContext(false);
 
 export function CheckingDesk() {
   const desk = useQuery({ queryKey: DESK_KEY, queryFn: () => getStaffDesk() });
@@ -66,6 +74,12 @@ export function CheckingDesk() {
     queryKey: REEVAL_DESK_KEY,
     queryFn: () => getOpenReevals(),
     enabled: Boolean(isMentor),
+  });
+  const inbox = useQuery({
+    queryKey: INBOX_KEY,
+    queryFn: () => getChatInbox(),
+    enabled: Boolean(desk.data?.me?.active),
+    refetchInterval: 60_000,
   });
 
   if (desk.isLoading) return <Loader2 className="mx-auto h-6 w-6 animate-spin" />;
@@ -90,6 +104,15 @@ export function CheckingDesk() {
   const tabs: { id: Tab; label: string; n?: number }[] = [
     { id: "mine", label: "My copies", n: d.mine.length },
     { id: "queue", label: "Waiting", n: d.queue_total },
+    ...(inbox.data?.ready
+      ? [
+          {
+            id: "messages" as const,
+            label: "Messages",
+            n: inbox.data.items.reduce((n, i) => n + i.unread, 0),
+          },
+        ]
+      : []),
     ...(mentor
       ? [
           { id: "review" as const, label: "To approve", n: d.review.length },
@@ -103,34 +126,37 @@ export function CheckingDesk() {
   ];
 
   return (
-    <div className="space-y-5">
-      <Summary d={d} />
-      <div className="flex flex-wrap gap-2" role="tablist">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`h-10 rounded-full px-4 text-sm font-semibold border ${
-              tab === t.id
-                ? "bg-teal-700 text-white border-teal-700"
-                : "bg-white/70 dark:bg-black/30 border-border"
-            }`}
-          >
-            {t.label}
-            {t.n !== undefined && <span className="ml-1.5 opacity-80">{t.n}</span>}
-          </button>
-        ))}
+    <ChatOn.Provider value={Boolean(inbox.data?.ready)}>
+      <div className="space-y-5">
+        <Summary d={d} />
+        <div className="flex flex-wrap gap-2" role="tablist">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={`h-10 rounded-full px-4 text-sm font-semibold border ${
+                tab === t.id
+                  ? "bg-teal-700 text-white border-teal-700"
+                  : "bg-white/70 dark:bg-black/30 border-border"
+              }`}
+            >
+              {t.label}
+              {t.n !== undefined && <span className="ml-1.5 opacity-80">{t.n}</span>}
+            </button>
+          ))}
+        </div>
+        {tab === "mine" && <MyCopies d={d} />}
+        {tab === "queue" && <Queue d={d} />}
+        {tab === "messages" && inbox.data && <Inbox items={inbox.data.items} />}
+        {tab === "review" && mentor && <Approvals copies={d.review} />}
+        {tab === "reeval" && mentor && reevals.data && <Reevals items={reevals.data} />}
+        {tab === "calls" && mentor && <MentorCallsTab />}
+        {tab === "team" && mentor && <Team d={d} />}
       </div>
-      {tab === "mine" && <MyCopies d={d} />}
-      {tab === "queue" && <Queue d={d} />}
-      {tab === "review" && mentor && <Approvals copies={d.review} />}
-      {tab === "reeval" && mentor && reevals.data && <Reevals items={reevals.data} />}
-      {tab === "calls" && mentor && <MentorCallsTab />}
-      {tab === "team" && mentor && <Team d={d} />}
-    </div>
+    </ChatOn.Provider>
   );
 }
 
@@ -149,10 +175,17 @@ function Summary({ d }: { d: StaffDesk }) {
     { label: "Copies and calls done", value: String(d.earned.copies) },
     { label: "Earned, not paid yet", value: rupees(d.earned.unpaid_paise) },
     { label: "Paid", value: rupees(d.earned.paid_paise) },
+    {
+      label: "Students' rating",
+      value:
+        d.my_rating.average === null
+          ? "No ratings yet"
+          : `${d.my_rating.average.toFixed(1)} ★ from ${d.my_rating.count}`,
+    },
   ];
   return (
     <div className="space-y-2">
-      <div className="grid gap-2 grid-cols-2 sm:grid-cols-4">
+      <div className="grid gap-2 grid-cols-2 sm:grid-cols-5">
         {items.map((i) => (
           <div
             key={i.label}
@@ -190,7 +223,10 @@ async function openCopy(id: string, which: "answer" | "checked") {
   }
 }
 
-function CopyHead({ c }: { c: CopyCard }) {
+// `chat` shows the copy's chat (for copies the staff member can talk about).
+function CopyHead({ c, chat = false }: { c: CopyCard; chat?: boolean }) {
+  const own = c.kind === "daily" && !c.question_id;
+  const chatOn = useContext(ChatOn);
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="font-mono text-sm font-bold">{c.code}</span>
@@ -203,11 +239,29 @@ function CopyHead({ c }: { c: CopyCard }) {
         </span>
       )}
       <span className="order-last basis-full line-clamp-2 text-sm sm:order-none sm:basis-auto sm:min-w-0 sm:flex-1">
-        {c.kind !== "daily" ? c.title : (c.question_title ?? "Daily answer")}
+        {c.kind !== "daily"
+          ? c.title
+          : (c.question_title ?? (own ? "Student's own questions" : "Daily answer"))}
       </span>
       <span className="text-xs text-muted-foreground">
         {c.student} · {c.pages} page{c.pages === 1 ? "" : "s"} · sent {when(c.submitted_at)}
       </span>
+      {(c.paper || own) && (
+        <span className="basis-full text-xs text-muted-foreground">
+          {[
+            c.paper && c.subject ? `${c.paper} · ${c.subject}` : c.paper,
+            own ? `${c.question_count} question${c.question_count === 1 ? "" : "s"}` : null,
+            own && c.parts.length > 1 ? partsText(c.parts) : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      )}
+      {chat && chatOn && (
+        <div className="basis-full">
+          <ChatBox copyId={c.id} staff />
+        </div>
+      )}
     </div>
   );
 }
@@ -322,7 +376,7 @@ function MyCopies({ d }: { d: StaffDesk }) {
                 key={c.id}
                 className="rounded-2xl border border-border/60 bg-white/50 dark:bg-black/20 p-3"
               >
-                <CopyHead c={c} />
+                <CopyHead c={c} chat />
                 <p className="mt-1 text-xs text-muted-foreground">
                   {c.marks}/{c.max_marks} marks, waiting for approval
                 </p>
@@ -449,7 +503,7 @@ function CheckCard({ c, mentor }: { c: CopyCard; mentor: boolean }) {
 
   return (
     <li className="rounded-2xl border border-border/60 bg-white/80 dark:bg-black/30 p-3 space-y-3">
-      <CopyHead c={c} />
+      <CopyHead c={c} chat />
       <p className="text-xs text-muted-foreground">Yours until {when(c.locked_until)}</p>
       {c.review_note && (
         <p className="rounded-xl bg-amber-50 p-2 text-sm dark:bg-amber-950/40">
@@ -460,7 +514,7 @@ function CheckCard({ c, mentor }: { c: CopyCard; mentor: boolean }) {
         copyId={c.id}
         initial={c.ai_precheck}
         canRun={c.precheck_on}
-        sheet={c.kind !== "daily"}
+        sheet={c.kind !== "daily" || !c.question_id}
       />
       {c.model && <ModelAnswer m={c.model} />}
       <div className="flex flex-wrap gap-2">
@@ -648,7 +702,7 @@ function ApprovalCard({ c }: { c: CopyCard }) {
 
   return (
     <li className="rounded-2xl border border-border/60 bg-white/80 dark:bg-black/30 p-3 space-y-3">
-      <CopyHead c={c} />
+      <CopyHead c={c} chat />
       <p className="text-sm">
         <span className="font-semibold">
           {c.marks}/{c.max_marks} marks
@@ -777,7 +831,7 @@ function ReevalItem({ r }: { r: ReevalCard }) {
 
   return (
     <li className="rounded-2xl border border-border/60 bg-white/80 dark:bg-black/30 p-3 space-y-3">
-      <CopyHead c={c} />
+      <CopyHead c={c} chat />
       <p className="text-sm">
         <span className="font-semibold">
           {r.old_marks ?? "?"}/{c.max_marks} marks
@@ -869,6 +923,40 @@ function ReevalItem({ r }: { r: ReevalCard }) {
 function Team({ d }: { d: StaffDesk }) {
   if (!d.team.length) return <p className="text-sm text-muted-foreground">No staff yet.</p>;
   return (
+    <div className="space-y-5">
+      <TeamTable d={d} />
+      <RecentRatings d={d} />
+    </div>
+  );
+}
+
+// Students' latest ratings, with their comments.
+function RecentRatings({ d }: { d: StaffDesk }) {
+  if (!d.ratings.length) return null;
+  return (
+    <section>
+      <h3 className="font-bold">Latest ratings from students</h3>
+      <ul className="mt-2 divide-y divide-border/60 rounded-2xl border border-border/60 bg-white/70 dark:bg-black/30">
+        {d.ratings.map((r) => (
+          <li key={r.copy_id} className="space-y-0.5 p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-2">
+              <Stars value={r.stars} />
+              <span className="font-mono text-xs font-bold">{r.code}</span>
+              <span className="text-xs text-muted-foreground">
+                checked by {r.evaluator ?? "someone no longer on the team"} · rated by {r.student} ·{" "}
+                {when(r.updated_at)}
+              </span>
+            </div>
+            {r.comment && <p className="whitespace-pre-wrap">{r.comment}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function TeamTable({ d }: { d: StaffDesk }) {
+  return (
     <div className="overflow-x-auto rounded-2xl border border-border/60 bg-white/70 dark:bg-black/30">
       <table className="w-full text-sm">
         <thead className="text-left text-xs text-muted-foreground">
@@ -881,6 +969,7 @@ function Team({ d }: { d: StaffDesk }) {
             <th className="p-3">Done this week</th>
             <th className="p-3">Done in all</th>
             <th className="p-3">Late</th>
+            <th className="p-3">Rating</th>
           </tr>
         </thead>
         <tbody>
@@ -898,10 +987,54 @@ function Team({ d }: { d: StaffDesk }) {
               <td className="p-3">{m.done_week}</td>
               <td className="p-3">{m.done}</td>
               <td className={`p-3 ${m.late ? "font-bold text-red-700" : ""}`}>{m.late}</td>
+              <td className="p-3 whitespace-nowrap">
+                <RatingText r={m.rating} />
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+// Copies with a chat: unseen student messages first. Opening one reads it.
+function Inbox({ items }: { items: InboxItem[] }) {
+  if (!items.length)
+    return (
+      <p className="text-sm text-muted-foreground">
+        No messages yet. Students can write about their copies from sending until {CHAT_DAYS} days
+        after they come back.
+      </p>
+    );
+  return (
+    <ul className="space-y-2">
+      {items.map((i) => (
+        <li
+          key={i.copy_id}
+          className="space-y-2 rounded-2xl border border-border/60 bg-white/80 p-3 dark:bg-black/30"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <MessageCircle className="h-4 w-4 text-teal-700" />
+            <span className="font-mono text-sm font-bold">{i.code}</span>
+            <span className="min-w-0 flex-1 truncate text-sm">
+              {i.student}
+              {i.title ? ` · ${i.title}` : ""}
+            </span>
+            {i.unread > 0 && (
+              <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">
+                {i.unread} new
+              </span>
+            )}
+            <span className="text-xs text-muted-foreground">{when(i.last_at)}</span>
+          </div>
+          <p className="line-clamp-2 text-sm text-muted-foreground">
+            {i.last_side === "student" ? "Student: " : "Team: "}
+            {i.last_body}
+          </p>
+          <ChatBox copyId={i.copy_id} staff unread={i.unread} />
+        </li>
+      ))}
+    </ul>
   );
 }
