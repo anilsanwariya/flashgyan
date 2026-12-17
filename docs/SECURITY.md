@@ -113,6 +113,9 @@ function must check the role** (checked for every function on 14 December 2026).
   until 14 days after checking, capped at 200 messages of 2,000 characters. A student
   rates only their own checked copy within 7 days; the rating keeps the evaluator at that
   time. Evaluators see only their own average; mentors and the admin see each rating.
+- A student's progress is shown to staff only from a copy they can see in full (the
+  evaluator holding it, or a mentor) and to the admin (role with MFA); marks of copies not
+  yet approved are left out.
 
 ### Checking staff
 

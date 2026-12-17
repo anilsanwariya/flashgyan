@@ -901,3 +901,20 @@ list), the copy columns `paper`, `subject`, `question_count` and `parts`, `aw_me
 `aw_chat_seen` and `aw_ratings`. Before it runs, uploads work as before (no paper or own
 questions, one answer per copy), and chats and ratings stay hidden. A copy of a student's
 own questions is read by the AI pre-check and audit as a sheet of several questions.
+
+## ADR-046: Progress by subject is worked out in the browser from the student's copies (17 December 2026)
+
+**Decision:** the progress panel adds a "By subject" view: each paper and subject a
+student has sent copies for, with the average score, copies checked and waiting, and the
+change of the last three scores against the ones before (once there are five), sorted
+weakest first, plus the subjects on the admin's list with nothing sent. It is worked out
+by `subjectProgress` in `aw-progress.ts` from the same copies the desk already loads.
+Mentors, the evaluator holding a copy, and the admin can open the same panel for that
+copy's student.
+
+**Reason:** papers and subjects on copies (ADR-045) make it possible to say where a
+student is weak, which is what they and their mentor most need; the copies are already
+loaded, so no new table or job is needed.
+
+**Consequence:** no migration. Copies sent before papers and subjects existed, or
+before the migration ran, don't appear by subject.

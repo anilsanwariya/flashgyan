@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Staff, StaffAdminRow, StaffCopy, StaffDesk } from "@/lib/aw-staff.server";
+import type { StudentProgress } from "@/lib/aw-copies.server";
 
 const server = () => import("@/lib/aw-staff.server");
 
@@ -35,6 +36,14 @@ export const takeCopy = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => copyId.parse(d))
   .handler(async ({ data, context }): Promise<StaffCopy> =>
     (await server()).takeCopy(context.userId, data.copy_id),
+  );
+
+// The student's progress, from a copy the caller can see.
+export const getStudentProgress = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => copyId.parse(d))
+  .handler(async ({ data, context }): Promise<StudentProgress> =>
+    (await server()).progressForCopy(context.userId, data.copy_id),
   );
 
 export const releaseCopy = createServerFn({ method: "POST" })

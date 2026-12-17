@@ -24,6 +24,7 @@ import {
   checkedUploadUrl,
   getStaffCopyUrl,
   getStaffDesk,
+  getStudentProgress,
   releaseCopy,
   reviewCopy,
   submitCheck,
@@ -41,6 +42,7 @@ import { CHAT_DAYS, partsText } from "@/lib/aw-copy-rules";
 import type { InboxItem } from "@/lib/aw-chat.server";
 import { getChatInbox } from "@/lib/aw-chat.functions";
 import { ChatBox, RatingText, Stars } from "@/components/aw-copy-chat";
+import { StudentProgressButton } from "@/components/aw-progress";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 const rupees = (paise: number) =>
@@ -223,7 +225,8 @@ async function openCopy(id: string, which: "answer" | "checked") {
   }
 }
 
-// `chat` shows the copy's chat (for copies the staff member can talk about).
+// `chat` shows the copy's chat and the student's progress (for copies the
+// staff member can see in full).
 function CopyHead({ c, chat = false }: { c: CopyCard; chat?: boolean }) {
   const own = c.kind === "daily" && !c.question_id;
   const chatOn = useContext(ChatOn);
@@ -261,6 +264,12 @@ function CopyHead({ c, chat = false }: { c: CopyCard; chat?: boolean }) {
         <div className="basis-full">
           <ChatBox copyId={c.id} staff />
         </div>
+      )}
+      {chat && (
+        <StudentProgressButton
+          queryKey={["aw-student-progress", c.user_id]}
+          load={() => getStudentProgress({ data: { copy_id: c.id } })}
+        />
       )}
     </div>
   );

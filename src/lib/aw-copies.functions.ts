@@ -9,6 +9,7 @@ import type {
   QuestionView,
   StartedCopy,
   StudentDesk,
+  StudentProgress,
 } from "@/lib/aw-copies.server";
 import type { Subject } from "@/lib/aw-copy-extras.server";
 import { MAX_COPY_PAGES } from "@/lib/aw-copies";
@@ -202,4 +203,12 @@ export const adminDeleteSubject = createServerFn({ method: "POST" })
     await assertAdmin(context.userId);
     await (await extras()).deleteSubject(data.id);
     return { ok: true };
+  });
+
+export const adminGetStudentProgress = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ user_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<StudentProgress> => {
+    await assertAdmin(context.userId);
+    return (await server()).studentProgress(data.user_id);
   });

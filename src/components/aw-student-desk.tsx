@@ -206,7 +206,7 @@ export function AnswerDesk() {
       )}
 
       <PastModels models={past} />
-      <ProgressPanel copies={d.copies} />
+      <ProgressPanel copies={d.copies} subjects={d.subjects} />
       <MyCopies copies={d.copies} extras={d.extras_ready} />
     </div>
   );

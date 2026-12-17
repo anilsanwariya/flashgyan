@@ -1,15 +1,29 @@
 // The student's progress: headline numbers and their score on each checked
 // copy over time. Plain SVG; the "Your copies" list below is its table view.
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, Flame } from "lucide-react";
-import { progress, type ProgressCopy, type ScorePoint } from "@/lib/aw-progress";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowDownRight, ArrowUpRight, BarChart3, Flame, Loader2 } from "lucide-react";
+import type { StudentProgress } from "@/lib/aw-copies.server";
+import { progress, subjectProgress, type ProgressCopy, type ScorePoint } from "@/lib/aw-progress";
 
 const dateText = (iso: string) =>
   new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
-export function ProgressPanel({ copies }: { copies: ProgressCopy[] }) {
+// `subjects` is the admin's list of papers and subjects, for the ones not
+// practised yet; `student` names the student when staff or the admin look.
+export function ProgressPanel({
+  copies,
+  subjects = [],
+  student,
+}: {
+  copies: ProgressCopy[];
+  subjects?: { paper: string; subject: string }[];
+  student?: string;
+}) {
+  const own = !student;
   const p = progress(copies);
-  if (!p.checked && !p.streak) return null;
+  const bySubject = subjectProgress(copies, subjects);
+  if (!p.checked && !p.streak && !bySubject.rows.length) return null;
   const tiles: { label: string; value: string; delta?: React.ReactNode }[] = [
     { label: "Copies checked", value: String(p.checked) },
     {
@@ -30,7 +44,7 @@ export function ProgressPanel({ copies }: { copies: ProgressCopy[] }) {
               <ArrowDownRight className="h-3.5 w-3.5" aria-hidden />
             )}
             {p.change > 0 ? "+" : ""}
-            {p.change} points over your last five
+            {p.change} points over the last five
           </span>
         ),
     },
@@ -43,7 +57,7 @@ export function ProgressPanel({ copies }: { copies: ProgressCopy[] }) {
 
   return (
     <section className="space-y-3">
-      <h3 className="font-extrabold">Your progress</h3>
+      <h3 className="font-extrabold">{own ? "Your progress" : `${student}'s progress`}</h3>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {tiles.map((t) => (
           <div
@@ -61,7 +75,121 @@ export function ProgressPanel({ copies }: { copies: ProgressCopy[] }) {
       {p.points.length >= 2 && p.average !== null && (
         <ScoreChart points={p.points} average={p.average} />
       )}
+      <BySubject p={bySubject} own={own} />
     </section>
+  );
+}
+
+// Average score per subject as bars, weakest first, with what to practise next.
+function BySubject({ p, own }: { p: ReturnType<typeof subjectProgress>; own: boolean }) {
+  const [all, setAll] = useState(false);
+  if (!p.rows.length) return null;
+  const scored = p.rows.filter((r) => r.average !== null);
+  const weakest = scored[0];
+  const shown = all ? p.rows : p.rows.slice(0, 6);
+  return (
+    <figure className="rounded-2xl border border-border/60 bg-white/70 p-3 dark:bg-black/30">
+      <figcaption className="text-sm font-semibold">
+        By subject
+        <span className="ml-1 font-normal text-muted-foreground">
+          (average score, weakest first)
+        </span>
+      </figcaption>
+      {weakest && scored.length > 1 && (
+        <p className="mt-1 text-sm">
+          {own ? "Practise next" : "Needs most work"}:{" "}
+          <span className="font-semibold">{weakest.subject}</span>{" "}
+          <span className="text-muted-foreground">({weakest.average}%)</span>
+          {p.untried.length > 0 && (
+            <>
+              {own ? ", or start " : "; nothing sent yet in "}
+              <span className="font-semibold">{p.untried[0].subject}</span>
+            </>
+          )}
+        </p>
+      )}
+      <ul className="mt-3 space-y-3">
+        {shown.map((r) => (
+          <li key={`${r.paper}|${r.subject}`} className="space-y-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+              <span className="min-w-0">
+                <span className="font-medium">{r.subject}</span>
+                <span className="ml-1.5 text-xs text-muted-foreground">{r.paper}</span>
+              </span>
+              <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                {r.change !== null && (
+                  <span
+                    className={`inline-flex items-center font-semibold ${
+                      r.change >= 0
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : "text-red-700 dark:text-red-400"
+                    }`}
+                    title="Last three against the ones before"
+                  >
+                    {r.change >= 0 ? (
+                      <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                    ) : (
+                      <ArrowDownRight className="h-3.5 w-3.5" aria-hidden />
+                    )}
+                    {r.change > 0 ? "+" : ""}
+                    {r.change}
+                  </span>
+                )}
+                {r.checked} checked
+                {r.sent > r.checked ? ` · ${r.sent - r.checked} waiting` : ""}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <div
+                className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted"
+                role="img"
+                aria-label={
+                  r.average === null
+                    ? `${r.subject}: not checked yet`
+                    : `${r.subject}: average ${r.average}%`
+                }
+              >
+                {r.average !== null && (
+                  <div
+                    className="h-full rounded-full bg-teal-700 dark:bg-teal-400"
+                    style={{ width: `${Math.max(2, r.average)}%` }}
+                  />
+                )}
+              </div>
+              <span className="w-12 text-right text-sm font-semibold tabular-nums">
+                {r.average === null ? "—" : `${r.average}%`}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {p.rows.length > 6 && (
+        <button
+          type="button"
+          onClick={() => setAll((a) => !a)}
+          className="mt-2 text-sm font-semibold text-teal-700"
+        >
+          {all ? "Show fewer" : `Show all ${p.rows.length} subjects`}
+        </button>
+      )}
+      {p.untried.length > 0 && (
+        <div className="mt-3 text-xs">
+          <div className="text-muted-foreground">
+            {own ? "Not practised yet" : "Not sent yet"} ({p.untried.length})
+          </div>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {p.untried.map((s) => (
+              <span
+                key={`${s.paper}|${s.subject}`}
+                className="rounded-full border border-border px-2 py-0.5"
+              >
+                {s.subject}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </figure>
   );
 }
 
@@ -232,5 +360,52 @@ function ScoreChart({ points, average }: { points: ScorePoint[]; average: number
         )}
       </div>
     </figure>
+  );
+}
+
+// Staff and the admin: a button that opens one student's progress.
+export function StudentProgressButton({
+  queryKey,
+  load,
+}: {
+  queryKey: unknown[];
+  load: () => Promise<StudentProgress>;
+}) {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({ queryKey, queryFn: load, enabled: open, staleTime: 60_000 });
+  return (
+    <div className="basis-full">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700"
+      >
+        <BarChart3 className="h-3.5 w-3.5" aria-hidden />
+        {open ? "Hide the student's progress" : "Student's progress"}
+      </button>
+      {open && (
+        <div className="mt-2">
+          {q.isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+          {q.error && (
+            <p className="text-sm text-destructive">
+              {q.error instanceof Error ? q.error.message : "Couldn't load the progress."}
+            </p>
+          )}
+          {q.data &&
+            (q.data.copies.length ? (
+              <ProgressPanel
+                copies={q.data.copies}
+                subjects={q.data.subjects}
+                student={q.data.student}
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {q.data.student} hasn't sent copies yet.
+              </p>
+            ))}
+        </div>
+      )}
+    </div>
   );
 }

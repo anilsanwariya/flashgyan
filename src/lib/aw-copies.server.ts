@@ -18,6 +18,7 @@ import {
   type Subject,
 } from "@/lib/aw-copy-extras.server";
 import { partsProblem, totalQuestions, type CopyPart } from "@/lib/aw-copy-rules";
+import type { ProgressCopy } from "@/lib/aw-progress";
 import {
   MAX_COPY_BYTES,
   MAX_COPY_PAGES,
@@ -670,4 +671,44 @@ export async function adminCopyUrl(copyId: string, which: "answer" | "checked") 
   );
   if (!url) throw new Error("File not found");
   return { url };
+}
+
+// ---------- A student's progress, for staff and the admin ----------
+
+export type StudentProgress = {
+  student: string;
+  copies: ProgressCopy[];
+  subjects: { paper: string; subject: string }[];
+};
+
+// Everything the progress panel needs about one student: their sent copies
+// (marks only once checked) and the subjects list. Callers check access first.
+export async function studentProgress(studentId: string): Promise<StudentProgress> {
+  const { data, error } = await db
+    .from("aw_copies")
+    .select("id, code, kind, status, marks, max_marks, submitted_at, checked_at")
+    .eq("user_id", studentId)
+    .neq("status", "draft")
+    .order("created_at", { ascending: false })
+    .limit(300);
+  if (error) fail(error);
+  const rows = (data ?? []) as (ProgressCopy & { id: string })[];
+  const [extras, names, list] = await Promise.all([
+    copyExtras(rows.map((r) => r.id)),
+    studentNames([studentId]),
+    listSubjects(),
+  ]);
+  return {
+    student: names.get(studentId) ?? "Student",
+    subjects: list.subjects.map(({ paper, subject }) => ({ paper, subject })),
+    copies: rows.map(({ id, ...r }) => {
+      const x = extras.get(id);
+      return {
+        ...r,
+        ...(r.status === "checked" ? {} : { marks: null }),
+        paper: x?.paper ?? null,
+        subject: x?.subject ?? null,
+      };
+    }),
+  };
 }

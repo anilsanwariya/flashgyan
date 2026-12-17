@@ -1,5 +1,5 @@
 // Admin → Mains answer writing: each day's questions, and the copies students sent.
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { FileText, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
@@ -13,6 +13,7 @@ import {
   adminGetCopies,
   adminGetCopyUrl,
   adminGetQuestions,
+  adminGetStudentProgress,
   adminQuestionUploadUrl,
   adminSaveQuestion,
 } from "@/lib/aw-copies.functions";
@@ -23,6 +24,7 @@ import { COPY_STATUS_TEXT, istDay, type CopyStatus } from "@/lib/aw-copies";
 import type { QuestionView } from "@/lib/aw-copies.server";
 import type { Plan } from "@/lib/aw-plans.server";
 import { SubjectsEditor } from "@/components/aw-admin-subjects";
+import { ProgressPanel } from "@/components/aw-progress";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 const addDays = (day: string, n: number) => {
@@ -563,6 +565,8 @@ const COPY_FILTERS: (CopyStatus | "all")[] = [
 
 export function CopiesSection() {
   const [status, setStatus] = useState<CopyStatus | "all">("all");
+  // The copy whose student's progress is open below its row.
+  const [progressOf, setProgressOf] = useState<string | null>(null);
   const copies = useQuery({
     queryKey: ["aw-admin-copies", status],
     queryFn: () => adminGetCopies({ data: { status } }),
@@ -619,44 +623,65 @@ export function CopiesSection() {
             </thead>
             <tbody>
               {copies.data.copies.map((c) => (
-                <tr key={c.id} className="border-t border-border align-top">
-                  <td className="p-2 font-mono text-xs">{c.code}</td>
-                  <td className="p-2">{c.student}</td>
-                  <td className="p-2">
-                    {c.kind === "paper"
-                      ? `Full sheet: ${c.title}`
-                      : c.kind === "test"
-                        ? `Test: ${c.title}`
-                        : (c.question_title ?? (c.title || "Daily question"))}
-                    {(c.paper || c.question_count > 1) && (
-                      <div className="text-xs text-muted-foreground">
-                        {[
-                          c.paper && c.subject ? `${c.paper} · ${c.subject}` : c.paper,
-                          c.kind === "daily" && c.question_count > 1
-                            ? `${c.question_count} questions`
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
-                    )}
-                  </td>
-                  <td className="p-2">{c.pages}</td>
-                  <td className="p-2 whitespace-nowrap">
-                    {c.submitted_at ? new Date(c.submitted_at).toLocaleString("en-IN") : ""}
-                  </td>
-                  <td className="p-2">{COPY_STATUS_TEXT[c.status]}</td>
-                  <td className="p-2 whitespace-nowrap">
-                    <Button size="sm" variant="ghost" onClick={() => void open(c.id, "answer")}>
-                      Answer
-                    </Button>
-                    {c.checked_path && (
-                      <Button size="sm" variant="ghost" onClick={() => void open(c.id, "checked")}>
-                        Checked
+                <Fragment key={c.id}>
+                  <tr className="border-t border-border align-top">
+                    <td className="p-2 font-mono text-xs">{c.code}</td>
+                    <td className="p-2">{c.student}</td>
+                    <td className="p-2">
+                      {c.kind === "paper"
+                        ? `Full sheet: ${c.title}`
+                        : c.kind === "test"
+                          ? `Test: ${c.title}`
+                          : (c.question_title ?? (c.title || "Daily question"))}
+                      {(c.paper || c.question_count > 1) && (
+                        <div className="text-xs text-muted-foreground">
+                          {[
+                            c.paper && c.subject ? `${c.paper} · ${c.subject}` : c.paper,
+                            c.kind === "daily" && c.question_count > 1
+                              ? `${c.question_count} questions`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </div>
+                      )}
+                    </td>
+                    <td className="p-2">{c.pages}</td>
+                    <td className="p-2 whitespace-nowrap">
+                      {c.submitted_at ? new Date(c.submitted_at).toLocaleString("en-IN") : ""}
+                    </td>
+                    <td className="p-2">{COPY_STATUS_TEXT[c.status]}</td>
+                    <td className="p-2 whitespace-nowrap">
+                      <Button size="sm" variant="ghost" onClick={() => void open(c.id, "answer")}>
+                        Answer
                       </Button>
-                    )}
-                  </td>
-                </tr>
+                      {c.checked_path && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void open(c.id, "checked")}
+                        >
+                          Checked
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-expanded={progressOf === c.id}
+                        onClick={() => setProgressOf(progressOf === c.id ? null : c.id)}
+                      >
+                        Progress
+                      </Button>
+                    </td>
+                  </tr>
+                  {progressOf === c.id && (
+                    <tr>
+                      <td colSpan={7} className="bg-muted/30 p-3">
+                        <AdminStudentProgress userId={c.user_id} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -711,5 +736,20 @@ function AdminReevals() {
         </ul>
       )}
     </section>
+  );
+}
+
+// One student's progress, opened from their copy's row.
+function AdminStudentProgress({ userId }: { userId: string }) {
+  const q = useQuery({
+    queryKey: ["aw-admin-student-progress", userId],
+    queryFn: () => adminGetStudentProgress({ data: { user_id: userId } }),
+    staleTime: 60_000,
+  });
+  if (q.isLoading) return <Loader2 className="h-5 w-5 animate-spin" />;
+  if (q.error) return <p className="text-sm text-destructive">{errText(q.error)}</p>;
+  if (!q.data) return null;
+  return (
+    <ProgressPanel copies={q.data.copies} subjects={q.data.subjects} student={q.data.student} />
   );
 }

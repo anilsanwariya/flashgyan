@@ -28,6 +28,8 @@ import {
   checkUploadedPdf,
   logEvent,
   questionTitles,
+  studentProgress,
+  type StudentProgress,
   store,
   type Copy,
 } from "@/lib/aw-copies.server";
@@ -879,4 +881,13 @@ export async function markPaid(staffId: string): Promise<{ paise: number; copies
   if (error) fail(error);
   const rows = (data ?? []) as { amount_paise: number }[];
   return { paise: rows.reduce((n, r) => n + r.amount_paise, 0), copies: rows.length };
+}
+
+// A copy's student's progress, for the evaluator holding it or any mentor.
+export async function progressForCopy(userId: string, copyId: string): Promise<StudentProgress> {
+  const me = await requireStaff(userId);
+  const copy = await loadCopy(copyId);
+  if (me.role !== "mentor" && copy.evaluator_id !== userId)
+    throw new Error("Take this copy first.");
+  return studentProgress(copy.user_id);
 }

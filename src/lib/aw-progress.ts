@@ -9,6 +9,9 @@ export type ProgressCopy = {
   submitted_at: string | null;
   checked_at: string | null;
   code: string;
+  // Picked when sent (copies from before papers and subjects have none).
+  paper?: string | null;
+  subject?: string | null;
 };
 
 export type ScorePoint = {
@@ -83,5 +86,67 @@ export function progress(copies: ProgressCopy[], now: Date = new Date()): Progre
     change: before.length >= 3 && last.length === 5 ? round1(mean(last) - mean(before)) : null,
     streak: writingStreak(copies, now),
     points: points.slice(-CHART_POINTS),
+  };
+}
+
+// ---------- By subject ----------
+
+export type SubjectRow = {
+  paper: string;
+  subject: string;
+  sent: number;
+  checked: number;
+  // Average score in percent, or null while none is checked.
+  average: number | null;
+  // The last three scores against the ones before them, in percentage points,
+  // once there are at least five.
+  change: number | null;
+  last_at: string | null;
+};
+
+export type SubjectProgress = {
+  rows: SubjectRow[];
+  // Subjects on the list with nothing sent yet, in list order.
+  untried: { paper: string; subject: string }[];
+};
+
+// Progress per paper and subject, the weakest (lowest average) first; subjects
+// with nothing checked yet come after them. `list` is the admin's subjects.
+export function subjectProgress(
+  copies: ProgressCopy[],
+  list: { paper: string; subject: string }[] = [],
+): SubjectProgress {
+  const key = (paper: string, subject: string) => `${paper}\u0000${subject}`;
+  const groups = new Map<string, { paper: string; subject: string; copies: ProgressCopy[] }>();
+  for (const c of copies) {
+    if (c.status === "draft" || c.status === "rejected" || !c.paper || !c.subject) continue;
+    const k = key(c.paper, c.subject);
+    const g = groups.get(k) ?? { paper: c.paper, subject: c.subject, copies: [] };
+    g.copies.push(c);
+    groups.set(k, g);
+  }
+  const rows: SubjectRow[] = [...groups.values()].map((g) => {
+    const pts = scorePoints(g.copies);
+    const pcts = pts.map((p) => p.pct);
+    const last = pcts.slice(-3);
+    const before = pcts.slice(0, -3);
+    return {
+      paper: g.paper,
+      subject: g.subject,
+      sent: g.copies.length,
+      checked: pts.length,
+      average: pcts.length ? round1(mean(pcts)) : null,
+      change: pcts.length >= 5 ? round1(mean(last) - mean(before)) : null,
+      last_at: pts.length ? pts[pts.length - 1].at : null,
+    };
+  });
+  rows.sort((a, b) =>
+    a.average === null || b.average === null
+      ? (a.average === null ? 1 : 0) - (b.average === null ? 1 : 0)
+      : a.average - b.average || a.subject.localeCompare(b.subject),
+  );
+  return {
+    rows,
+    untried: list.filter((s) => !groups.has(key(s.paper, s.subject))),
   };
 }
