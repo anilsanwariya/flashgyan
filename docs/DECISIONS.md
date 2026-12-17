@@ -781,3 +781,26 @@ Showing it to evaluators makes checking more consistent across them.
 **Consequence:** migration `20261231170000_answer_writing_model_answers.sql` (after the
 test series migration; safe to re-run) adds `model_answer`, `model_path` and `model_type`
 to `aw_questions`.
+
+## ADR-041: Copies sent through the Telegram bot are made by the website (17 December 2026)
+
+**Decision:** A student with a linked Telegram sends an answer writing copy with the bot's
+`/copy` (or the menu's 📝 button): they choose today's question, a full answer sheet
+(and type its name) or an open test, send photos or a PDF, and tap Send. The bot keeps only
+the Telegram file ids (`bot_copy_sessions`, pages ordered by message) and, in the
+background, sends them to the website's `/api/aw/telegram`, signed with a key made from
+the bot token. The website fetches the files from Telegram, makes the PDF with the code
+on every page, and sends it through `startCopy` and `submitCopy`. When a mentor approves
+any copy of a student with a linked Telegram, the checked PDF arrives in the bot with the
+marks and feedback, followed by a daily question's model answer.
+
+**Reason:** the plan, daily, credit and deadline rules live in the website's server code;
+calling it keeps one set of rules instead of a second copy in the bot. Signing with the
+bot token needs no new secret. Sending every checked copy to Telegram (not only bot-sent
+ones) reaches students where they already are.
+
+**Consequence:** migration `20261231180000_answer_writing_telegram_copies.sql` (after the
+model answers migration; safe to re-run) adds `bot_copy_sessions` and `bot_copy_add_file`.
+Until it runs, `/copy` says to use the website. The bot must be redeployed in Lovable after
+merging, and it calls the site at `SITE_URL` (default `https://www.flashgyan.com`). Images
+can't be shrunk on the server, so a photo sent as a file is limited to 5 MB.

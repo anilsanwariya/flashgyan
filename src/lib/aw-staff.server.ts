@@ -23,6 +23,7 @@ import {
   type Copy,
 } from "@/lib/aw-copies.server";
 import { LOCK_HOURS, MAX_HELD, isLate, isTakeable, marksValid } from "@/lib/aw-copies";
+import { checkedCaption } from "../../supabase/functions/_shared/aw-bot-link.ts";
 
 const db = supabaseAdmin as unknown as SupabaseClient;
 
@@ -611,14 +612,87 @@ async function approve(userId: string, copy: StaffCopy, note: string): Promise<S
   return approved;
 }
 
-// Tells the student on Telegram that their copy is checked, if they use it.
+// Sends the student their checked copy on Telegram, if they use it: the PDF
+// with the marks and feedback, then a daily question's model answer. Falls
+// back to a message with a link when the file can't be sent.
 async function notifyStudent(copy: StaffCopy) {
-  const what = copy.kind === "daily" ? "answer" : "answer sheet";
-  await tellStudent(
-    copy.user_id,
-    `✅ Your ${what} ${copy.code} is checked: ${copy.marks}/${copy.max_marks}.\n` +
-      `See the checked copy and feedback: ${siteUrl()}/answer-writing`,
-  );
+  const chatId = await telegramChat(copy.user_id);
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!chatId || !token) return;
+  const { caption, rest } = checkedCaption({
+    code: copy.code,
+    daily: copy.kind === "daily",
+    marks: copy.marks,
+    maxMarks: copy.max_marks,
+    feedback: copy.feedback,
+  });
+  const sent = copy.checked_path
+    ? await sendFile(token, chatId, copy.checked_path, `${copy.code}-checked.pdf`, caption)
+    : false;
+  if (!sent) {
+    await tellStudent(
+      copy.user_id,
+      `${caption}
+See the checked copy: ${siteUrl()}/answer-writing`,
+    );
+    return;
+  }
+  if (rest) await telegramText(token, chatId, `📝 Feedback on ${copy.code}:\n\n${rest}`);
+  if (copy.kind === "daily" && copy.question_id) {
+    const m = (await modelsFor([copy.question_id]).catch(() => null))?.get(copy.question_id);
+    if (m?.text.trim()) {
+      const text = m.text.trim();
+      await telegramText(
+        token,
+        chatId,
+        `📘 Model answer\n\n${text.length > 3500 ? `${text.slice(0, 3500)}…\n\nThe full answer: ${siteUrl()}/answer-writing` : text}`,
+      );
+    }
+    if (m?.path) {
+      const ext = m.path.split(".").pop() ?? "pdf";
+      await sendFile(token, chatId, m.path, `model-answer.${ext}`, "📘 Model answer");
+    }
+  }
+}
+
+async function telegramChat(userId: string): Promise<number | null> {
+  const { data } = await db
+    .from("profiles")
+    .select("telegram_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  return (data as { telegram_id: number | null } | null)?.telegram_id ?? null;
+}
+
+async function telegramText(token: string, chatId: number, text: string) {
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+  });
+  if (!res.ok) throw new Error(`Telegram ${res.status}`);
+}
+
+// Uploads a file from the copies bucket to the chat (Telegram takes up to 50 MB).
+async function sendFile(
+  token: string,
+  chatId: number,
+  path: string,
+  name: string,
+  caption: string,
+): Promise<boolean> {
+  const { data, error } = await store().download(path);
+  if (error || !data || data.size > 49 * 1024 * 1024) return false;
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", caption);
+  form.append("document", data, name);
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) console.warn("answer writing: Telegram file", res.status, await res.text());
+  return res.ok;
 }
 
 export function siteUrl() {
@@ -629,19 +703,8 @@ export function siteUrl() {
 export async function tellStudent(userId: string, text: string) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return;
-  const { data } = await db
-    .from("profiles")
-    .select("telegram_id")
-    .eq("user_id", userId)
-    .maybeSingle();
-  const chatId = (data as { telegram_id: number | null } | null)?.telegram_id;
-  if (!chatId) return;
-  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
-  });
-  if (!res.ok) throw new Error(`Telegram ${res.status}`);
+  const chatId = await telegramChat(userId);
+  if (chatId) await telegramText(token, chatId, text);
 }
 
 // ---------- Admin (callers check the admin role first) ----------

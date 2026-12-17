@@ -24,6 +24,20 @@ import { LINK_CODE_PREFIX, LINK_START_RE, linkResultText, linkTelegram, upsertTe
 import { fixShortForms, type GlossaryEntry } from "../_shared/ca-hindi.ts";
 import { CHECK_PHOTO_MAX_BYTES, checkQuestionInput, pickCheckPhoto, validCheckAnswer, type CheckPhoto } from "../_shared/telegram-check-input.ts";
 import {
+  AW_BOT_HEADER,
+  AW_BOT_PATH,
+  COPY_MAX_FILES,
+  optionData,
+  parseOptionData,
+  pickCopyFile,
+  signAwBot,
+  type AwBotFile,
+  type AwBotOption,
+  type AwBotSent,
+  type AwBotTarget,
+  type AwBotTargets,
+} from "../_shared/aw-bot-link.ts";
+import {
   SaathiAiError,
   cleanHistory,
   collectSources,
@@ -356,6 +370,7 @@ async function sendMainMenu(chat_id: number) {
           { text: settings.mcq_button, callback_data: "menu_mcqs" },
         ],
         [{ text: "🔥 Daily quiz / दैनिक क्विज़", callback_data: "daily_menu" }],
+        [{ text: "📝 Send answer copy / कॉपी भेजें", callback_data: "awc_menu" }],
       ],
     },
   });
@@ -977,6 +992,8 @@ async function startCheck(chat_id: number, args: string) {
     return;
   }
   const { marks, question } = input ?? { marks: null, question: "" };
+  // One flow at a time: photos now go to this check, not an answer copy.
+  await supabase.from("bot_copy_sessions").delete().eq("chat_id", chat_id);
   const ok = await saveCheckSession({
     chat_id,
     step: question ? "answer" : "question",
@@ -1197,6 +1214,245 @@ async function deliverCheck(
     stopTyping();
     signal.removeEventListener("abort", stopTyping);
   }
+}
+
+// ---------- Answer copies for checking (/copy) ----------
+// A student with an answer writing plan sends a copy here instead of on the
+// website: they choose what it's for, send photos of the pages (or a PDF) and
+// tap Send. The website makes the copy, with its code on every page, under its
+// own rules (aw-bot-link.ts, /api/aw/telegram); the checked copy comes back
+// here when a mentor approves it.
+const SITE_URL = (Deno.env.get("SITE_URL") || "https://www.flashgyan.com").replace(/\/$/, "");
+const AW_PAGE = `${SITE_URL}/answer-writing`;
+type CopySession = {
+  chat_id: number;
+  step: "title" | "pages";
+  target: AwBotTarget | { kind: "paper" };
+  label: string;
+  files: AwBotFile[];
+  updated_at: string;
+};
+const COPY_SESSION_MINUTES = 60;
+const COPY_CANCEL = { inline_keyboard: [[{ text: "✖️ Cancel", callback_data: "awc_x" }]] };
+const COPY_SEND = {
+  inline_keyboard: [[{ text: "✅ Send", callback_data: "awc_go" }, { text: "✖️ Cancel", callback_data: "awc_x" }]],
+};
+const SITE_BUTTON = { inline_keyboard: [[{ text: "Open answer writing", url: AW_PAGE }]] };
+
+// A signed call to the website's answer writing endpoint.
+async function awSite<T>(payload: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  const body = JSON.stringify({ at: Date.now(), ...payload });
+  const r = await fetch(`${SITE_URL}${AW_BOT_PATH}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", [AW_BOT_HEADER]: await signAwBot(TELEGRAM_TOKEN, body) },
+    body,
+    signal,
+  });
+  if (!r.ok) throw new Error(`answer writing site ${r.status}`);
+  return (await r.json()) as T;
+}
+
+async function getCopySession(chat_id: number): Promise<CopySession | null> {
+  const { data, error } = await supabase.from("bot_copy_sessions").select("*").eq("chat_id", chat_id).maybeSingle();
+  if (error) {
+    if (!isMissingTable(error)) console.error("copy session", error.message);
+    return null;
+  }
+  const row = data as CopySession | null;
+  if (!row) return null;
+  if (Date.now() - Date.parse(row.updated_at) > COPY_SESSION_MINUTES * 60_000) {
+    await supabase.from("bot_copy_sessions").delete().eq("chat_id", chat_id);
+    return null;
+  }
+  return row;
+}
+
+async function saveCopySession(row: Omit<CopySession, "updated_at">) {
+  const { error } = await supabase
+    .from("bot_copy_sessions")
+    .upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: "chat_id" });
+  if (error) console.error("copy session save", error.message);
+  return !error;
+}
+
+const ASK_PAGES = (label: string) =>
+  `📝 <b>${esc(label)}</b>\n\nSend clear photos of your pages in order (one page per photo, up to ${COPY_MAX_FILES}), or one PDF. Then tap ✅ Send.\n\n` +
+  `अपने पन्नों की साफ़ फ़ोटो क्रम से भेजें (या एक PDF), फिर ✅ Send दबाएँ।`;
+
+async function startAnswerCopy(chat_id: number) {
+  let t: AwBotTargets;
+  try {
+    t = await awSite<AwBotTargets>({ chat_id, action: "targets" });
+  } catch (e) {
+    console.error("copy targets", e);
+    await tg("sendMessage", {
+      chat_id,
+      text: "Sending copies here isn't available right now. You can send it on the website.",
+      reply_markup: SITE_BUTTON,
+    });
+    return;
+  }
+  await logEvent(chat_id, "copy", t.linked ? "menu" : "not linked");
+  if (!t.linked) {
+    await tg("sendMessage", {
+      chat_id,
+      text:
+        "To send your answer copies here, connect this Telegram to your FlashGyan account: sign in on the website and tap Connect Telegram on your account page. If you opened FlashGyan from this bot, you're already connected.\n\n" +
+        "कॉपी भेजने के लिए अपना FlashGyan खाता इस Telegram से जोड़ें।",
+      reply_markup: SITE_BUTTON,
+    });
+    return;
+  }
+  if (!t.options.length) {
+    await tg("sendMessage", {
+      chat_id,
+      text: !t.has_plan
+        ? "You don't have an answer writing plan yet. See the plans and test series on the website."
+        : "Nothing to send right now: today's answers are sent (or the questions aren't up yet), you have no full answer sheet checks left, and no test is open.",
+      reply_markup: SITE_BUTTON,
+    });
+    return;
+  }
+  const rows = t.options.map((o: AwBotOption) => [{ text: o.label, callback_data: optionData(o) }]);
+  await tg("sendMessage", {
+    chat_id,
+    text: "📝 What is this copy for?\nयह कॉपी किसके लिए है?",
+    reply_markup: { inline_keyboard: [...rows, [{ text: "✖️ Cancel", callback_data: "awc_x" }]] },
+  });
+}
+
+// A choice from the menu (its button text is the label).
+// deno-lint-ignore no-explicit-any
+async function chooseCopyTarget(chat_id: number, message_id: number, data: string, markup: any) {
+  const target = parseOptionData(data);
+  if (!target) return;
+  // deno-lint-ignore no-explicit-any
+  const label: string = (markup?.inline_keyboard ?? []).flat().find((b: any) => b.callback_data === data)?.text ?? "Answer copy";
+  await supabase.from("bot_check_sessions").delete().eq("chat_id", chat_id);
+  const paper = target.kind === "paper";
+  if (!(await saveCopySession({ chat_id, step: paper ? "title" : "pages", target, label, files: [] }))) {
+    await tg("sendMessage", { chat_id, text: "Sending copies here isn't switched on yet. Please use the website.", reply_markup: SITE_BUTTON });
+    return;
+  }
+  await tg("editMessageText", { chat_id, message_id, text: `📝 ${label}` });
+  await tg("sendMessage", paper
+    ? {
+      chat_id,
+      text: "Type the test series and paper, e.g. ABC Test 4 – Paper II\nटेस्ट सीरीज़ और पेपर का नाम लिखें।",
+      reply_markup: COPY_CANCEL,
+    }
+    : { chat_id, text: ASK_PAGES(label), parse_mode: "HTML", reply_markup: COPY_CANCEL });
+}
+
+// Text while a copy is open: a full answer sheet's name, or a nudge.
+async function handleCopyText(session: CopySession, text: string) {
+  const chat_id = session.chat_id;
+  if (session.step === "title") {
+    const title = text.replace(/\s+/g, " ").trim();
+    if (title.length < 2 || title.length > 160) {
+      await tg("sendMessage", { chat_id, text: "Please type the test series and paper name (up to 160 characters).", reply_markup: COPY_CANCEL });
+      return;
+    }
+    const label = `Full answer sheet: ${title}`;
+    await saveCopySession({ ...session, step: "pages", target: { kind: "paper", title }, label });
+    await tg("sendMessage", { chat_id, text: ASK_PAGES(label), parse_mode: "HTML", reply_markup: COPY_CANCEL });
+    return;
+  }
+  await tg("sendMessage", {
+    chat_id,
+    text: session.files.length
+      ? `You've sent ${session.files.length} page${session.files.length === 1 ? "" : "s"}. Send more, or tap ✅ Send.`
+      : "Send photos of your pages, or a PDF, then tap ✅ Send.",
+    reply_markup: session.files.length ? COPY_SEND : COPY_CANCEL,
+  });
+}
+
+// A photo or file: a page of the open copy, else an answer to check (/check).
+// deno-lint-ignore no-explicit-any
+async function handleIncomingFile(message: any) {
+  const chat_id: number = message.chat.id;
+  if (message.chat.type !== "private") return;
+  const session = await getCopySession(chat_id);
+  if (!session) return handleCheckPhoto(message);
+  if (session.step === "title") {
+    await tg("sendMessage", { chat_id, text: "First type the test series and paper name, then send the pages.", reply_markup: COPY_CANCEL });
+    return;
+  }
+  const file = pickCopyFile(message);
+  if ("error" in file) {
+    await tg("sendMessage", { chat_id, text: file.error, reply_markup: COPY_CANCEL });
+    return;
+  }
+  const { data, error } = await supabase.rpc("bot_copy_add_file", { p_chat_id: chat_id, p_file: file, p_max: COPY_MAX_FILES });
+  if (error) {
+    console.error("copy page", error.message);
+    await tg("sendMessage", { chat_id, text: "Couldn't save this page. Please send it again." });
+    return;
+  }
+  const count = data as number;
+  if (count < 0) {
+    await tg("sendMessage", { chat_id, text: "This copy has expired. Start again with /copy." });
+    return;
+  }
+  await tg("sendMessage", {
+    chat_id,
+    text: count === 0
+      ? `A copy can have up to ${COPY_MAX_FILES} pages. Tap ✅ Send to send these.`
+      : `📄 ${file.kind === "pdf" ? `PDF ${count}` : `Page ${count}`} received. Send the next one, or tap ✅ Send.\nपेज ${count} मिला। अगला भेजें या ✅ Send दबाएँ।`,
+    reply_markup: COPY_SEND,
+  });
+}
+
+// Takes the open copy (so a double tap sends it once) and sends it in the background.
+async function sendAnswerCopy(chat_id: number) {
+  const open = await getCopySession(chat_id);
+  if (!open || open.step !== "pages" || open.target.kind === "paper" && !("title" in open.target)) {
+    await tg("sendMessage", { chat_id, text: "This copy has expired or is already sent. Start again with /copy." });
+    return;
+  }
+  if (!open.files.length) {
+    await tg("sendMessage", { chat_id, text: "Send photos of your pages, or a PDF, first.", reply_markup: COPY_CANCEL });
+    return;
+  }
+  const { data, error } = await supabase.from("bot_copy_sessions").delete().eq("chat_id", chat_id).eq("updated_at", open.updated_at).select();
+  if (error) {
+    await tg("sendMessage", { chat_id, text: "Couldn't send your copy. Please tap ✅ Send again." });
+    return;
+  }
+  const session = ((data ?? []) as CopySession[])[0];
+  if (!session) return;
+  await tg("sendMessage", {
+    chat_id,
+    text: `⏳ Making your copy from ${session.files.length} page${session.files.length === 1 ? "" : "s"}…\nकॉपी बनाई जा रही है…`,
+  });
+  continueInBackground(runTelegramAnswerJob({
+    timeoutMs: 150_000,
+    process: async (signal) => {
+      const r = await awSite<AwBotSent>(
+        { chat_id, action: "send", target: session.target, files: session.files },
+        signal,
+      );
+      if (signal.aborted) return;
+      await logEvent(chat_id, "copy", r.ok ? "sent" : "refused");
+      await tg("sendMessage", r.ok
+        ? {
+          chat_id,
+          text: `✅ Sent as ${r.code} (${r.pages} page${r.pages === 1 ? "" : "s"}). You'll get the checked copy here, and it's in Your copies on the website.\n` +
+            `✅ कॉपी ${r.code} भेज दी गई। जाँची गई कॉपी यहीं मिलेगी।`,
+        }
+        : { chat_id, text: `❌ ${r.error}\nYour copy wasn't sent. Start again with /copy.`, reply_markup: SITE_BUTTON });
+    },
+    onFailure: async (timedOut) => {
+      console.error("telegram copy job", timedOut ? "deadline exceeded" : "failed");
+      await tg("sendMessage", {
+        chat_id,
+        text: timedOut
+          ? "Sending is taking too long. Check Your copies on the website before sending it again."
+          : "Your copy couldn't be sent. Check Your copies on the website, then try /copy again.",
+        reply_markup: SITE_BUTTON,
+      });
+    },
+  }));
 }
 
 // ---------- Current affairs magazine ----------
@@ -2249,6 +2505,7 @@ async function handleText(message: any) {
   }
   if (!isGroup && /^\/cancel(?:@\S+)?$/i.test(text)) {
     await supabase.from("bot_check_sessions").delete().eq("chat_id", chat_id);
+    await supabase.from("bot_copy_sessions").delete().eq("chat_id", chat_id);
     await tg("sendMessage", { chat_id, text: "Answer check cancelled. Start again any time: /check" });
     return;
   }
@@ -2278,6 +2535,19 @@ async function handleText(message: any) {
     const editing = await pendingEdit(chat_id);
     if (editing && (await isMagazineAdmin(chat_id))) {
       await saveEdit(chat_id, editing, text);
+      return;
+    }
+  }
+
+  // Answer copies for checking: /copy, then the open copy's text (a full sheet's name).
+  if (!isGroup && /^\/copy(?:@\S+)?$/i.test(text)) {
+    await startAnswerCopy(chat_id);
+    return;
+  }
+  if (!isGroup && !text.startsWith("/")) {
+    const copy = await getCopySession(chat_id);
+    if (copy) {
+      await handleCopyText(copy, text);
       return;
     }
   }
@@ -2396,7 +2666,7 @@ Deno.serve(async (req) => {
       await handleText(update.message);
     } else if (update.message?.photo || update.message?.document) {
       await trackUser(update.message.from, update.message.chat.id);
-      await handleCheckPhoto(update.message);
+      await handleIncomingFile(update.message);
     } else if (update.callback_query) {
       const cq = update.callback_query;
       const chat_id = cq.message.chat.id;
@@ -2405,7 +2675,16 @@ Deno.serve(async (req) => {
       await trackUser(cq.from, chat_id);
       await tg("answerCallbackQuery", { callback_query_id: cq.id });
 
-      if (data === "check_go") {
+      if (data === "awc_menu") {
+        await startAnswerCopy(chat_id);
+      } else if (data.startsWith("awc:")) {
+        await chooseCopyTarget(chat_id, message_id, data, cq.message.reply_markup);
+      } else if (data === "awc_go") {
+        await sendAnswerCopy(chat_id);
+      } else if (data === "awc_x") {
+        await supabase.from("bot_copy_sessions").delete().eq("chat_id", chat_id);
+        await tg("sendMessage", { chat_id, text: "Copy cancelled. Send one any time: /copy" });
+      } else if (data === "check_go") {
         await runCheck(chat_id, null);
       } else if (data === "check_cancel") {
         await supabase.from("bot_check_sessions").delete().eq("chat_id", chat_id);
