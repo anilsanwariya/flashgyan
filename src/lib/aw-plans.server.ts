@@ -484,7 +484,14 @@ export async function handleRazorpayWebhook(request: Request): Promise<Response>
 // ---------- Admin (callers check the admin role first) ----------
 
 // Plans only: test series have their own section.
-export async function adminPlans(): Promise<{ ready: boolean; plans: Plan[]; payments: boolean }> {
+// When not ready, `reason` is the database's own message, so the admin can
+// tell a migration that never ran from one that ran but isn't visible yet.
+export async function adminPlans(): Promise<{
+  ready: boolean;
+  plans: Plan[];
+  payments: boolean;
+  reason?: string;
+}> {
   const { data, error } = await db
     .from("aw_plans")
     .select(PLAN_COLS)
@@ -492,7 +499,7 @@ export async function adminPlans(): Promise<{ ready: boolean; plans: Plan[]; pay
     .order("price_paise");
   if (error) {
     if (isMissingTable(error.message))
-      return { ready: false, plans: [], payments: paymentsReady() };
+      return { ready: false, plans: [], payments: paymentsReady(), reason: error.message };
     throw new Error(error.message);
   }
   const series = await seriesPlanIds();
