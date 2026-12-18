@@ -14,6 +14,7 @@ import type {
 import type { Subject } from "@/lib/aw-copy-extras.server";
 import { MAX_COPY_PAGES } from "@/lib/aw-copies";
 import { MAX_QUESTIONS_PER_FILE } from "@/lib/aw-copy-rules";
+import { BULK_MAX } from "@/lib/aw-calendar";
 
 const server = () => import("@/lib/aw-copies.server");
 const extras = () => import("@/lib/aw-copy-extras.server");
@@ -141,6 +142,45 @@ export const adminDeleteQuestion = createServerFn({ method: "POST" })
     await assertAdmin(context.userId);
     await (await server()).deleteQuestion(data.id);
     return { ok: true };
+  });
+
+export const adminGetQuestionDays = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ from: day, to: day }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    return (await server()).adminQuestionDays(data.from, data.to);
+  });
+
+export const adminSaveQuestionsBulk = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        items: z
+          .array(z.object({ day, body: z.string().trim().min(1).max(10_000) }))
+          .min(1)
+          .max(BULK_MAX),
+        marks: z.number().int().min(1).max(250),
+        word_limit: z.number().int().min(10).max(5000).nullable(),
+        plan_ids: z.array(z.string().uuid()).max(50),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    const { items, ...common } = data;
+    return (await server()).saveQuestionsBulk(items, common);
+  });
+
+export const adminCopyQuestion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ id: z.string().uuid(), days: z.array(day).min(1).max(31) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.userId);
+    return (await server()).copyQuestion(data.id, data.days);
   });
 
 export const adminQuestionUploadUrl = createServerFn({ method: "POST" })

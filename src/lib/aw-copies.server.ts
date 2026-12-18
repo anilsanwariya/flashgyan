@@ -607,7 +607,16 @@ export async function deleteQuestion(id: string) {
   if (error) fail(error);
   if (count) throw new Error("Students have answered this question, so it stays.");
   const { data } = await db.from("aw_questions").select("file_path").eq("id", id).maybeSingle();
-  const path = (data as { file_path: string | null } | null)?.file_path;
+  let path = (data as { file_path: string | null } | null)?.file_path ?? null;
+  // A question copied to other days shares its file; keep it while they use it.
+  if (path) {
+    const { count } = await db
+      .from("aw_questions")
+      .select("id", { count: "exact", head: true })
+      .eq("file_path", path)
+      .neq("id", id);
+    if (count) path = null;
+  }
   // Its model answer file too (none before the model answers migration).
   const { modelPathOf } = await import("@/lib/aw-model.server");
   const modelPath = await modelPathOf(id);
@@ -615,6 +624,76 @@ export async function deleteQuestion(id: string) {
   if (e) fail(e);
   const files = [path, modelPath].filter(Boolean) as string[];
   if (files.length) await store().remove(files);
+}
+
+// How many questions each day has, for the calendar.
+export async function adminQuestionDays(
+  from: string,
+  to: string,
+): Promise<{ ready: boolean; days: string[] }> {
+  const { data, error } = await db
+    .from("aw_questions")
+    .select("day")
+    .gte("day", from)
+    .lte("day", to)
+    .limit(5000);
+  if (error) {
+    if (isMissing(error.message)) return { ready: false, days: [] };
+    fail(error);
+  }
+  return { ready: true, days: ((data ?? []) as { day: string }[]).map((r) => r.day) };
+}
+
+async function countOn(days: string[]) {
+  const { data, error } = await db.from("aw_questions").select("day").in("day", days);
+  if (error) fail(error);
+  const out = new Map<string, number>();
+  for (const r of (data ?? []) as { day: string }[]) out.set(r.day, (out.get(r.day) ?? 0) + 1);
+  return out;
+}
+
+// Many typed questions at once, each on its own day and place.
+export async function saveQuestionsBulk(
+  items: { day: string; body: string }[],
+  common: { marks: number; word_limit: number | null; plan_ids: string[] },
+): Promise<{ added: number }> {
+  if (!items.length) return { added: 0 };
+  // Places come from what the days hold now, so two tabs can't collide much.
+  const have = await countOn([...new Set(items.map((i) => i.day))]);
+  const rows = items.map((i) => {
+    const position = have.get(i.day) ?? 0;
+    have.set(i.day, position + 1);
+    return { day: i.day, title: "", body: i.body, position, ...common };
+  });
+  const { error } = await db.from("aw_questions").insert(rows);
+  if (error) fail(error);
+  return { added: rows.length };
+}
+
+// The same question on other days: text, file, marks and plans (not the model
+// answer, which is written for each day).
+export async function copyQuestion(id: string, days: string[]): Promise<{ added: number }> {
+  const { data, error } = await db.from("aw_questions").select(Q_COLS).eq("id", id).maybeSingle();
+  if (error) fail(error);
+  const q = data as Question | null;
+  if (!q) throw new Error("Question not found");
+  const targets = [...new Set(days)].filter((d) => d !== q.day);
+  if (!targets.length) return { added: 0 };
+  const have = await countOn(targets);
+  const rows = targets.map((day) => ({
+    day,
+    title: q.title,
+    body: q.body,
+    file_path: q.file_path,
+    file_type: q.file_type,
+    marks: q.marks,
+    word_limit: q.word_limit,
+    plan_ids: q.plan_ids,
+    position: have.get(day) ?? 0,
+  }));
+  const { error: e } = await db.from("aw_questions").insert(rows);
+  if (e) fail(e);
+  return { added: rows.length };
 }
 
 export async function questionUploadUrl(ext: "pdf" | "jpg" | "png" | "webp") {
