@@ -1027,3 +1027,20 @@ knowing who is calling.
 **Consequence:** signed-out website visitors can no longer use these three AI actions until
 they sign in. The Telegram bot is unchanged: it authenticates Telegram updates separately.
 No database migration is needed.
+
+## ADR-053: The question calendar plans on the existing day column (18 December 2026)
+
+**Decision:** daily questions already go live on their `aw_questions.day` and the morning
+reminder already lists them, so the calendar adds planning only: a month view of how many
+questions each day has, a warning for the next 7 days with none, pasting many typed
+questions placed on days in the browser (with a preview) and saved in one insert, and
+copying a question to other days as new rows. A copy shares the original's file; deleting a
+question removes its file only when no other question uses it. Model answers are not
+copied, since each day's is written for that day.
+
+**Reason:** no new table or job is needed, so it works with no migration, and the student
+page, reminders and copies stay unchanged.
+
+**Consequence:** no database migration. Positions for pasted and copied questions come from
+the day's count when saved, so two admins adding to the same day at once may share a
+position; the order then falls back to the database's.

@@ -2,7 +2,16 @@
 import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { FileText, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  CalendarDays,
+  Copy as CopyIcon,
+  FileText,
+  List,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,21 +35,15 @@ import type { Plan } from "@/lib/aw-plans.server";
 import { SubjectsEditor } from "@/components/aw-admin-subjects";
 import { RemindersAdmin } from "@/components/aw-reminders";
 import { ProgressPanel } from "@/components/aw-progress";
+import {
+  BulkQuestions,
+  CopyQuestion,
+  EmptyDaysWarning,
+  QuestionCalendar,
+} from "@/components/aw-question-calendar";
+import { addDays, dayText } from "@/lib/aw-calendar";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
-const addDays = (day: string, n: number) => {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
-const dayText = (day: string) =>
-  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
-
 function MigrationNotice() {
   return (
     <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm">
@@ -100,12 +103,23 @@ async function uploadFile(file: File): Promise<{ path: string; type: "pdf" | "im
 export function QuestionsSection({ plans }: { plans: Plan[] }) {
   const qc = useQueryClient();
   const today = istDay();
-  const [from, setFrom] = useState(addDays(today, -7));
-  const to = addDays(from, 21);
+  const [view, setView] = useState<"calendar" | "list">("calendar");
+  const [selected, setSelected] = useState(today);
+  const [bulk, setBulk] = useState(false);
+  const [copying, setCopying] = useState<string | null>(null);
+  const [listFrom, setFrom] = useState(addDays(today, -7));
+  // The calendar shows the picked day's questions; the list, three weeks.
+  const from = view === "calendar" ? selected : listFrom;
+  const to = view === "calendar" ? selected : addDays(listFrom, 21);
   const questions = useQuery({
-    queryKey: ["aw-admin-questions", from],
+    queryKey: ["aw-admin-questions", from, to],
     queryFn: () => adminGetQuestions({ data: { from, to } }),
   });
+  const newDay = view === "calendar" && selected >= today ? selected : today;
+  const pickDay = (d: string) => {
+    setView("calendar");
+    setSelected(d);
+  };
   const ids = (questions.data?.questions ?? []).map((q) => q.id);
   const models = useQuery({
     queryKey: ["aw-admin-models", ids],
@@ -142,7 +156,7 @@ export function QuestionsSection({ plans }: { plans: Plan[] }) {
         <Button
           onClick={() =>
             setEditing({
-              day: today,
+              day: newDay,
               title: "",
               body: "",
               file_path: null,
@@ -150,34 +164,73 @@ export function QuestionsSection({ plans }: { plans: Plan[] }) {
               marks: 10,
               word_limit: 150,
               plan_ids: [],
-              position: byDay.get(today)?.length ?? 0,
+              position: byDay.get(newDay)?.length ?? 0,
               ...NO_MODEL,
               models_ready: modelsReady,
             })
           }
         >
-          <Plus className="h-4 w-4 mr-1" /> New question
+          <Plus className="h-4 w-4 mr-1" />
+          {view === "calendar" ? `New question for ${dayText(newDay)}` : "New question"}
         </Button>
       )}
 
-      <div className="flex items-center gap-2 text-sm">
-        <Button size="sm" variant="outline" onClick={() => setFrom(addDays(from, -21))}>
-          Earlier
-        </Button>
-        <span className="text-muted-foreground">
-          {dayText(from)} – {dayText(to)}
-        </span>
-        <Button size="sm" variant="outline" onClick={() => setFrom(addDays(from, 21))}>
-          Later
-        </Button>
+      <EmptyDaysWarning today={today} onPick={pickDay} />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg border border-border p-0.5">
+          <Button
+            size="sm"
+            variant={view === "calendar" ? "secondary" : "ghost"}
+            aria-pressed={view === "calendar"}
+            onClick={() => setView("calendar")}
+          >
+            <CalendarDays className="mr-1 h-4 w-4" /> Calendar
+          </Button>
+          <Button
+            size="sm"
+            variant={view === "list" ? "secondary" : "ghost"}
+            aria-pressed={view === "list"}
+            onClick={() => setView("list")}
+          >
+            <List className="mr-1 h-4 w-4" /> List
+          </Button>
+        </div>
+        {!bulk && (
+          <Button size="sm" variant="outline" onClick={() => setBulk(true)}>
+            Paste many questions
+          </Button>
+        )}
       </div>
+
+      {bulk && <BulkQuestions today={today} plans={plans} onDone={() => setBulk(false)} />}
+
+      {view === "calendar" ? (
+        <QuestionCalendar today={today} selected={selected} onSelect={setSelected} />
+      ) : (
+        <div className="flex items-center gap-2 text-sm">
+          <Button size="sm" variant="outline" onClick={() => setFrom(addDays(listFrom, -21))}>
+            Earlier
+          </Button>
+          <span className="text-muted-foreground">
+            {dayText(from)} – {dayText(to)}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => setFrom(addDays(listFrom, 21))}>
+            Later
+          </Button>
+        </div>
+      )}
 
       {questions.isLoading ? (
         <Loader2 className="h-5 w-5 animate-spin" />
       ) : questions.error ? (
         <p className="text-sm text-destructive">{errText(questions.error)}</p>
       ) : byDay.size === 0 ? (
-        <p className="text-sm text-muted-foreground">No questions in these days.</p>
+        <p className="text-sm text-muted-foreground">
+          {view === "calendar"
+            ? `No questions for ${dayText(selected)} yet.`
+            : "No questions in these days."}
+        </p>
       ) : (
         [...byDay.entries()].map(([day, qs]) => (
           <section key={day} className="space-y-2">
@@ -253,6 +306,14 @@ export function QuestionsSection({ plans }: { plans: Plan[] }) {
                       <Button
                         size="icon"
                         variant="ghost"
+                        aria-label="Copy to other days"
+                        onClick={() => setCopying(copying === q.id ? null : q.id)}
+                      >
+                        <CopyIcon className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
                         aria-label="Delete"
                         onClick={() => void remove(q)}
                       >
@@ -260,6 +321,14 @@ export function QuestionsSection({ plans }: { plans: Plan[] }) {
                       </Button>
                     </div>
                   </div>
+                  {copying === q.id && (
+                    <CopyQuestion
+                      id={q.id}
+                      day={q.day}
+                      today={today}
+                      onDone={() => setCopying(null)}
+                    />
+                  )}
                 </div>
               );
             })}
