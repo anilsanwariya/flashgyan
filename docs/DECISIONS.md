@@ -516,7 +516,8 @@ migration.
 
 **Decision:** Students can have an account (Supabase Auth), needed for paid features such
 as RAS Mains answer writing. Free study stays open without signing in, as ADR-002 says.
-- **Website:** Google, or email and password with a verification link (`/account`).
+- **Website:** Google through Lovable Cloud's managed OAuth flow, or email and password
+  with a verification link (`/account`).
 - **Telegram mini app:** a Telegram profile can be linked to one account
   (`profiles.user_id`). Opening the mini app signs a linked student in by itself: the
   server checks the signed `initData`, makes a one-time sign-in token for the account

@@ -3,6 +3,7 @@
 // features that need an account.
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { lovable } from "@/integrations/lovable";
 import { telegramSignIn } from "@/lib/accounts.functions";
 import { getTelegramWebApp } from "@/lib/telegram-env";
 
@@ -82,11 +83,11 @@ export async function signInWithGoogle(returnPath = accountHref(nextPath())) {
     );
     return;
   }
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo: `${window.location.origin}${returnPath}` },
+  const result = await lovable.auth.signInWithOAuth("google", {
+    redirect_uri: `${window.location.origin}${returnPath}`,
   });
-  if (error) throw error;
+  if (result.error) throw result.error;
+  if (result.redirected) return;
 }
 
 // Mounted once at the root: a linked Telegram user opening the mini app is

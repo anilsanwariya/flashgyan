@@ -103,8 +103,9 @@ docs/                     Project documentation (this folder)
 
 - **Who is the user?** Free study needs no account: study progress lives in the browser
   (`localStorage`, `sessionStorage`). SAATHI's metered AI actions (questions, quizzes and
-  answer checks) and paid features need a student account (Google or verified email on
-  `/account`; in Telegram, the account linked to their Telegram signs in by itself, or is
+  answer checks) and paid features need a student account (Google through Lovable Cloud's
+  managed OAuth flow or verified email on `/account`; in Telegram, the account linked to
+  their Telegram signs in by itself, or is
   created on the first AI action; ADR-030 and ADR-052), which carries no admin rights.
   Admins sign in with Supabase Auth, password plus an authenticator-app code; admin rights
   come from the `user_roles` table and are checked on the server by `assertAdmin()` (which
