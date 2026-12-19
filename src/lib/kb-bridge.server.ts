@@ -1,4 +1,4 @@
-// Server-only: the knowledge bridge's two endpoints for RAS Bandhu (ADR-036). Each request is
+// Server-only: the knowledge bridge's endpoints for RAS Bandhu (ADR-054, ADR-055). Each request is
 // signed with KB_BRIDGE_SECRET over its raw body and carries a timestamp; anything unsigned,
 // badly signed or older than five minutes is refused before any work. It only reads: it
 // returns passages or a syllabus topic and can't change the knowledge base. FlashGyan pays for
@@ -17,14 +17,17 @@ import {
   KB_SIGNATURE_HEADER,
   kbFresh,
   kbSignatureValid,
+  parseKbMains,
   parseKbSearch,
   parseKbTopic,
+  toKbMainsAnswer,
   toKbMatch,
   toKbTopic,
+  type KbMainsRequest,
 } from "@/lib/kb-bridge";
 import { saathiRpc } from "@/lib/saathi-ask.server";
 
-type Route = "search" | "topic";
+type Route = "search" | "topic" | "mains";
 
 const fail = (status: number, error: string) =>
   Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
@@ -139,5 +142,69 @@ export async function handleKbTopic(request: Request): Promise<Response> {
     console.error("kb bridge topic:", e instanceof Error ? e.message : e);
     logCall("topic", started, 502, 0);
     return fail(502, "Topic lookup failed; try again.");
+  }
+}
+
+const MAINS_COLUMNS = {
+  formats: "marks, word_limit, enabled",
+  blueprints:
+    "id, marks, directive, unit, version, status, locked, guide, stats, tips, sample_count, answer_ids",
+  answers:
+    "id, question, answer, marks, directive, exam, year, paper, subject, source, holdout, word_count, analysis, unit, topic_id, embedding",
+} as const;
+
+/** One page of the Mains material (word limits, blueprints or model answers), in id order. */
+async function mainsPage(req: KbMainsRequest): Promise<unknown[]> {
+  const table = {
+    formats: "saathi_answer_formats",
+    blueprints: "saathi_blueprints",
+    answers: "saathi_model_answers",
+  }[req.kind];
+  if (req.kind === "formats") {
+    const { data, error } = await supabaseAdmin
+      .from(table as never)
+      .select(MAINS_COLUMNS.formats)
+      .order("marks" as never);
+    if (error) throw new Error(error.message);
+    return (data ?? []) as unknown[];
+  }
+  let q = supabaseAdmin
+    .from(table as never)
+    .select(MAINS_COLUMNS[req.kind])
+    .order("id" as never)
+    .limit(req.limit);
+  if (req.after) q = q.gt("id" as never, req.after as never);
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as Record<string, unknown>[];
+  return req.kind === "answers" ? rows.map(toKbMainsAnswer) : rows;
+}
+
+/**
+ * The Mains material RAS Bandhu imports once (and can import again to catch up). Read-only;
+ * nothing a student wrote is in it.
+ */
+export async function handleKbMains(request: Request): Promise<Response> {
+  const started = Date.now();
+  const body = await verified(request);
+  if (body instanceof Response) {
+    logCall("mains", started, body.status, 0);
+    return body;
+  }
+  const req = parseKbMains(body);
+  if (typeof req === "string") {
+    logCall("mains", started, 400, 0);
+    return fail(400, req);
+  }
+  try {
+    const rows = await mainsPage(req);
+    const last = rows.at(-1) as { id?: string } | undefined;
+    const next = req.kind !== "formats" && rows.length === req.limit ? (last?.id ?? null) : null;
+    logCall("mains", started, 200, rows.length);
+    return Response.json({ rows, next }, { headers: { "cache-control": "no-store" } });
+  } catch (e) {
+    console.error("kb bridge mains:", e instanceof Error ? e.message : e);
+    logCall("mains", started, 502, 0);
+    return fail(502, "Export failed; try again.");
   }
 }

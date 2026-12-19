@@ -3,8 +3,11 @@ import {
   kbFresh,
   kbSign,
   kbSignatureValid,
+  parseKbMains,
   parseKbSearch,
   parseKbTopic,
+  toEmbedding,
+  toKbMainsAnswer,
   toKbMatch,
   toKbTopic,
 } from "../../../src/lib/kb-bridge.ts";
@@ -120,4 +123,34 @@ Deno.test("a far syllabus topic is no topic", () => {
   equal(toKbTopic({ ...t, similarity: 0.49 }), null);
   equal(toKbTopic(null), null);
   equal(toKbTopic({ ...t, id: "" }), null);
+});
+
+Deno.test("Mains export bodies are checked", () => {
+  equal(parseKbMains({ kind: "answers" }), { kind: "answers", after: null, limit: 50 });
+  equal(
+    parseKbMains({ kind: "blueprints", after: "0b6f0d4e-3c1a-4c55-9a51-2f0e7d1c9a10", limit: 10 }),
+    { kind: "blueprints", after: "0b6f0d4e-3c1a-4c55-9a51-2f0e7d1c9a10", limit: 10 },
+  );
+  equal(typeof parseKbMains({ kind: "students" }), "string");
+  equal(typeof parseKbMains({ kind: "answers", after: "1 OR 1=1" }), "string");
+  equal(typeof parseKbMains({ kind: "answers", limit: 51 }), "string");
+});
+
+Deno.test("exported answers carry their embedding as numbers", () => {
+  const a = toKbMainsAnswer({
+    id: "x",
+    question: "Q",
+    answer: "A",
+    marks: 10,
+    directive: "explain",
+    year: 2023,
+    holdout: false,
+    embedding: "[0.5,-0.25]",
+    analysis_error: "secret note",
+  });
+  equal(a.embedding, [0.5, -0.25]);
+  equal(a.year, 2023);
+  equal("analysis_error" in a, false);
+  equal(toEmbedding("not a vector"), null);
+  equal(toEmbedding(null), null);
 });

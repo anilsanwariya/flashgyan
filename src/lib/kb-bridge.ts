@@ -169,3 +169,104 @@ export function toKbTopic(t: Record<string, unknown> | null | undefined): KbTopi
     similarity: round(similarity),
   };
 }
+
+// ---------- Mains material export (ADR-055) ----------
+
+/** What the Mains export can list. */
+export const KB_MAINS_KINDS = ["formats", "blueprints", "answers"] as const;
+export type KbMainsKind = (typeof KB_MAINS_KINDS)[number];
+/** Rows a page of the export returns at most (an answer with its embedding is about 25 KB). */
+export const KB_MAINS_PAGE = 50;
+
+export type KbMainsRequest = { kind: KbMainsKind; after: string | null; limit: number };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** An export body, or the reason it's refused. Pages go in id order, after the last id seen. */
+export function parseKbMains(o: Record<string, unknown>): KbMainsRequest | string {
+  const kind = o["kind"];
+  if (typeof kind !== "string" || !(KB_MAINS_KINDS as readonly string[]).includes(kind))
+    return `kind must be one of ${KB_MAINS_KINDS.join(", ")}`;
+  const after = o["after"] ?? null;
+  if (after !== null && (typeof after !== "string" || !UUID.test(after)))
+    return "after must be an id from the previous page";
+  const limit = o["limit"] ?? KB_MAINS_PAGE;
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > KB_MAINS_PAGE)
+    return `limit must be 1 to ${KB_MAINS_PAGE}`;
+  return { kind: kind as KbMainsKind, after: after as string | null, limit };
+}
+
+/** An embedding as PostgREST returns a vector ("[0.1,...]") or as a list, or null. */
+export function toEmbedding(v: unknown): number[] | null {
+  let list: unknown = v;
+  if (typeof v === "string") {
+    try {
+      list = JSON.parse(v);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list) || !list.length) return null;
+  const nums = list.map(Number);
+  return nums.every(Number.isFinite) ? nums : null;
+}
+
+export type KbMainsAnswer = {
+  id: string;
+  question: string;
+  answer: string;
+  marks: number;
+  directive: string;
+  exam: string;
+  year: number | null;
+  paper: string | null;
+  subject: string | null;
+  source: string | null;
+  holdout: boolean;
+  word_count: number;
+  analysis: unknown;
+  unit: string | null;
+  topic_id: string | null;
+  embedding: number[] | null;
+};
+
+export type KbMainsBlueprint = {
+  id: string;
+  marks: number;
+  directive: string;
+  unit: string;
+  version: number;
+  status: string;
+  locked: boolean;
+  guide: string;
+  stats: unknown;
+  tips: unknown;
+  sample_count: number;
+  answer_ids: string[];
+};
+
+export type KbMainsFormat = { marks: number; word_limit: number; enabled: boolean };
+
+/** A model answer row as exported: its content and embedding, no timestamps or error notes. */
+export function toKbMainsAnswer(r: Record<string, unknown>): KbMainsAnswer {
+  const s = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : null);
+  const n = (k: string) => (r[k] == null ? null : Number(r[k]));
+  return {
+    id: String(r["id"]),
+    question: s("question") ?? "",
+    answer: s("answer") ?? "",
+    marks: Number(r["marks"]),
+    directive: s("directive") ?? "explain",
+    exam: s("exam") ?? "RAS Mains",
+    year: n("year"),
+    paper: s("paper"),
+    subject: s("subject"),
+    source: s("source"),
+    holdout: r["holdout"] === true,
+    word_count: Number(r["word_count"] ?? 0),
+    analysis: r["analysis"] ?? null,
+    unit: s("unit"),
+    topic_id: s("topic_id"),
+    embedding: toEmbedding(r["embedding"]),
+  };
+}
