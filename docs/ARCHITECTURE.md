@@ -86,7 +86,7 @@ docs/                     Project documentation (this folder)
 | Flashcards | `flashcards`, `practice.$deckId`, `decks.$deckId`, `summary` | `flashcards.functions.ts` | `flashcard_decks`, `flashcards` |
 | MCQ | `mcq-*`, `practice-mcq.$testId` | `mcq*.functions.ts` | `mcq_` |
 | SAATHI | `saathi.tsx`, `api.saathi.ask`, `api.saathi.check` | `saathi*.ts`, `_shared/saathi-core.ts` | `saathi_` |
-| Knowledge bridge for RAS Bandhu (ADR-054) | `api.kb.search`, `api.kb.topic` (server to server, no page) | `kb-bridge.ts` (signing, freshness, request and reply shapes; no imports) and `kb-bridge.server.ts` (checks the signature, then searches with `saathiSearchQuery` or finds the nearest syllabus topic with `saathi_nearest_syllabus_topic`) | reads `saathi_` (chunks, `saathi_kb_version`, `ras_syllabus_topics`) |
+| Knowledge bridge for RAS Bandhu (ADR-054, ADR-055) | `api.kb.search`, `api.kb.topic`, `api.kb.mains` (server to server, no page) | `kb-bridge.ts` (signing, freshness, request and reply shapes; no imports) and `kb-bridge.server.ts` (checks the signature, then searches with `saathiSearchQuery` or finds the nearest syllabus topic with `saathi_nearest_syllabus_topic`, or lists a page of the Mains material for RAS Bandhu's import) | reads `saathi_` (chunks, `saathi_kb_version`, `ras_syllabus_topics`, the Mains material) |
 | Atlas | `atlas.*` | `atlas*.ts`, `geo*.ts` | `atlas_` |
 | Current affairs | admin only | `ca-*.ts`, `current-affairs*.ts`, `api.ca.tick` | `ca_` |
 | Current affairs reader | public (posted days) | `current-affairs.index`, `current-affairs.$date`; `ca-reader*.ts` | `ca_issues`, `ca_items` (server reads), `mcq_practice_*` |

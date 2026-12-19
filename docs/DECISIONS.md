@@ -1067,3 +1067,21 @@ question). Search returns the passages the website's SAATHI would consider (hybr
 with the English version of a Hindi question searched too), with the knowledge base's
 version so RAS Bandhu can drop cached answers when material changes. If FlashGyan is down,
 SAATHI on RAS Bandhu says it can't search; RAS Bandhu's answer writing doesn't use it.
+
+## ADR-055: RAS Bandhu imports the Mains material through the bridge (19 December 2026)
+
+**Decision:** `POST /api/kb/mains` (signed and time-checked like the other bridge routes)
+lists, a page of up to 50 at a time in id order, the word limits
+(`saathi_answer_formats`), blueprints (`saathi_blueprints`, every version) and model
+answers (`saathi_model_answers`, with their analysis and embedding). RAS Bandhu's admin
+imports them with one button; importing again updates what changed.
+
+**Reason:** the Mains answer check moved to RAS Bandhu with its own copy of this material
+(its ADR-003), and copying it by hand (SQL exports with 1,536-number embeddings) is slow and
+easy to get wrong. Carrying the embeddings means RAS Bandhu doesn't pay to embed them again;
+both projects use the same Gemini model.
+
+**Consequence:** anyone holding `KB_BRIDGE_SECRET` can read the model answers and blueprints,
+which are admin content; the secret is only in the two projects' server secrets. Nothing a
+student wrote is in the export (no `saathi_blueprint_scores`, no analysis errors). Once RAS
+Bandhu runs the Mains check, edits made here no longer reach it unless it imports again.

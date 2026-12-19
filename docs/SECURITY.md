@@ -246,7 +246,8 @@ action when needed. These endpoints keep their per-IP and site-wide limits throu
 
 ### The knowledge bridge (RAS Bandhu)
 
-- `/api/kb/search` and `/api/kb/topic` (`kb-bridge.server.ts`, ADR-054) take only requests
+- `/api/kb/search`, `/api/kb/topic` and `/api/kb/mains` (`kb-bridge.server.ts`, ADR-054,
+  ADR-055) take only requests
   signed with `KB_BRIDGE_SECRET`: `X-KB-Signature` is the hex HMAC-SHA256 of the raw body,
   compared in constant time, and the body's `ts` must be within five minutes. Until the
   secret is set every request gets 503; a bad signature 401; an old one 401.
@@ -254,6 +255,9 @@ action when needed. These endpoints keep their per-IP and site-wide limits throu
   passages). The bridge is limited to 120 requests a minute in total.
 - It only reads: passages with their book, subject and scores, or a syllabus topic. No
   student data arrives; the question text is not logged.
+- `/api/kb/mains` pages through the admin's Mains material (word limits, blueprints, model
+  answers with embeddings), 50 rows at a time; its `after` must be an id. It returns no
+  student data and nothing can be written through it.
 
 ### Public endpoints
 
