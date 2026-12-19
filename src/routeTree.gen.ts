@@ -45,6 +45,8 @@ import { Route as ApiAwAuditRouteImport } from './routes/api.aw.audit'
 import { Route as ApiAwPrecheckRouteImport } from './routes/api.aw.precheck'
 import { Route as ApiAwTelegramRouteImport } from './routes/api.aw.telegram'
 import { Route as ApiCaTickRouteImport } from './routes/api.ca.tick'
+import { Route as ApiKbSearchRouteImport } from './routes/api.kb.search'
+import { Route as ApiKbTopicRouteImport } from './routes/api.kb.topic'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api.razorpay.webhook'
 import { Route as ApiSaathiAskRouteImport } from './routes/api.saathi.ask'
 import { Route as ApiSaathiCheckRouteImport } from './routes/api.saathi.check'
@@ -231,6 +233,16 @@ const ApiCaTickRoute = ApiCaTickRouteImport.update({
   path: '/api/ca/tick',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiKbSearchRoute = ApiKbSearchRouteImport.update({
+  id: '/api/kb/search',
+  path: '/api/kb/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiKbTopicRoute = ApiKbTopicRouteImport.update({
+  id: '/api/kb/topic',
+  path: '/api/kb/topic',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiRazorpayWebhookRoute = ApiRazorpayWebhookRouteImport.update({
   id: '/api/razorpay/webhook',
   path: '/api/razorpay/webhook',
@@ -298,6 +310,8 @@ export interface FileRoutesByFullPath {
   '/api/aw/precheck': typeof ApiAwPrecheckRoute
   '/api/aw/telegram': typeof ApiAwTelegramRoute
   '/api/ca/tick': typeof ApiCaTickRoute
+  '/api/kb/search': typeof ApiKbSearchRoute
+  '/api/kb/topic': typeof ApiKbTopicRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
   '/api/saathi/ask': typeof ApiSaathiAskRoute
   '/api/saathi/check': typeof ApiSaathiCheckRoute
@@ -341,6 +355,8 @@ export interface FileRoutesByTo {
   '/api/aw/precheck': typeof ApiAwPrecheckRoute
   '/api/aw/telegram': typeof ApiAwTelegramRoute
   '/api/ca/tick': typeof ApiCaTickRoute
+  '/api/kb/search': typeof ApiKbSearchRoute
+  '/api/kb/topic': typeof ApiKbTopicRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
   '/api/saathi/ask': typeof ApiSaathiAskRoute
   '/api/saathi/check': typeof ApiSaathiCheckRoute
@@ -386,6 +402,8 @@ export interface FileRoutesById {
   '/api/aw/precheck': typeof ApiAwPrecheckRoute
   '/api/aw/telegram': typeof ApiAwTelegramRoute
   '/api/ca/tick': typeof ApiCaTickRoute
+  '/api/kb/search': typeof ApiKbSearchRoute
+  '/api/kb/topic': typeof ApiKbTopicRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
   '/api/saathi/ask': typeof ApiSaathiAskRoute
   '/api/saathi/check': typeof ApiSaathiCheckRoute
@@ -431,6 +449,8 @@ export interface FileRouteTypes {
     | '/api/aw/precheck'
     | '/api/aw/telegram'
     | '/api/ca/tick'
+    | '/api/kb/search'
+    | '/api/kb/topic'
     | '/api/razorpay/webhook'
     | '/api/saathi/ask'
     | '/api/saathi/check'
@@ -474,6 +494,8 @@ export interface FileRouteTypes {
     | '/api/aw/precheck'
     | '/api/aw/telegram'
     | '/api/ca/tick'
+    | '/api/kb/search'
+    | '/api/kb/topic'
     | '/api/razorpay/webhook'
     | '/api/saathi/ask'
     | '/api/saathi/check'
@@ -518,6 +540,8 @@ export interface FileRouteTypes {
     | '/api/aw/precheck'
     | '/api/aw/telegram'
     | '/api/ca/tick'
+    | '/api/kb/search'
+    | '/api/kb/topic'
     | '/api/razorpay/webhook'
     | '/api/saathi/ask'
     | '/api/saathi/check'
@@ -562,6 +586,8 @@ export interface RootRouteChildren {
   ApiAwPrecheckRoute: typeof ApiAwPrecheckRoute
   ApiAwTelegramRoute: typeof ApiAwTelegramRoute
   ApiCaTickRoute: typeof ApiCaTickRoute
+  ApiKbSearchRoute: typeof ApiKbSearchRoute
+  ApiKbTopicRoute: typeof ApiKbTopicRoute
   ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
   ApiSaathiAskRoute: typeof ApiSaathiAskRoute
   ApiSaathiCheckRoute: typeof ApiSaathiCheckRoute
@@ -824,6 +850,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCaTickRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/kb/search': {
+      id: '/api/kb/search'
+      path: '/api/kb/search'
+      fullPath: '/api/kb/search'
+      preLoaderRoute: typeof ApiKbSearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/kb/topic': {
+      id: '/api/kb/topic'
+      path: '/api/kb/topic'
+      fullPath: '/api/kb/topic'
+      preLoaderRoute: typeof ApiKbTopicRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/razorpay/webhook': {
       id: '/api/razorpay/webhook'
       path: '/api/razorpay/webhook'
@@ -916,6 +956,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAwPrecheckRoute: ApiAwPrecheckRoute,
   ApiAwTelegramRoute: ApiAwTelegramRoute,
   ApiCaTickRoute: ApiCaTickRoute,
+  ApiKbSearchRoute: ApiKbSearchRoute,
+  ApiKbTopicRoute: ApiKbTopicRoute,
   ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,
   ApiSaathiAskRoute: ApiSaathiAskRoute,
   ApiSaathiCheckRoute: ApiSaathiCheckRoute,
