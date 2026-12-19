@@ -52,9 +52,17 @@ export function AnswerWritingAdmin({ section }: { section: AwSection }) {
     <div className="space-y-4">
       {plans.data && !plans.data.ready && (
         <Notice>
-          Run the migration <code>20261231100000_answer_writing_plans.sql</code> in Lovable's SQL
-          editor (after <code>20261231090000_student_accounts.sql</code>) to start using answer
-          writing.
+          <p>
+            Run{" "}
+            <code className="break-all">
+              supabase/run-by-hand/2026-12-17_student_accounts_and_answer_writing.sql
+            </code>{" "}
+            in Lovable's SQL editor to start using answer writing. It holds every answer-writing
+            migration in one go. If it already ran without an error, reload this page in a minute.
+          </p>
+          {plans.data.reason && (
+            <p className="mt-2 text-xs opacity-80">Database says: {plans.data.reason}</p>
+          )}
         </Notice>
       )}
       {plans.data?.ready && !plans.data.payments && (

@@ -941,3 +941,6 @@ CREATE INDEX IF NOT EXISTS aw_subscriptions_plan_user_idx
 
 
 COMMIT;
+
+-- Tell the API to see the new tables straight away.
+NOTIFY pgrst, 'reload schema';
