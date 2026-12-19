@@ -244,6 +244,17 @@ linked to the signed Telegram user, creating a Telegram-only account on the firs
 action when needed. These endpoints keep their per-IP and site-wide limits through
 `saathi_consume_rate_limit`.
 
+### The knowledge bridge (RAS Bandhu)
+
+- `/api/kb/search` and `/api/kb/topic` (`kb-bridge.server.ts`, ADR-054) take only requests
+  signed with `KB_BRIDGE_SECRET`: `X-KB-Signature` is the hex HMAC-SHA256 of the raw body,
+  compared in constant time, and the body's `ts` must be within five minutes. Until the
+  secret is set every request gets 503; a bad signature 401; an old one 401.
+- Bodies are capped at 16 KB and checked (question up to 2,000 characters, up to 12
+  passages). The bridge is limited to 120 requests a minute in total.
+- It only reads: passages with their book, subject and scores, or a syllabus topic. No
+  student data arrives; the question text is not logged.
+
 ### Public endpoints
 
 These are deliberately public. Each validates its input with `zod`; abuse is limited per

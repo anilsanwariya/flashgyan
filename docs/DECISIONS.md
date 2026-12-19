@@ -1045,3 +1045,25 @@ page, reminders and copies stay unchanged.
 **Consequence:** no database migration. Positions for pasted and copied questions come from
 the day's count when saved, so two admins adding to the same day at once may share a
 position; the order then falls back to the database's.
+
+## ADR-054: RAS Bandhu reads SAATHI's knowledge base through a signed bridge (19 December 2026)
+
+**Decision:** Mains answer writing and SAATHI for RAS are moving to RAS Bandhu, a separate
+Lovable project. The knowledge base (uploaded books, the search index and the syllabus
+topics) stays here, because current affairs, flashcards, Atlas, papers and posts use it.
+RAS Bandhu's server calls `POST /api/kb/search` (passages for a question) and
+`POST /api/kb/topic` (the nearest RAS Mains syllabus topic). Each request is signed with
+HMAC-SHA256 over its raw body with `KB_BRIDGE_SECRET` (`X-KB-Signature`) and carries a
+millisecond `ts`; unsigned, badly signed or more than five minutes old or ahead is refused
+before any work.
+
+**Reason:** one place to upload material, and no second copy that drifts. The bridge only
+searches, so RAS Bandhu can't change anything here. Rewriting follow-up questions, ranking
+the passages and writing the answer stay in RAS Bandhu with its own AI key.
+
+**Consequence:** FlashGyan pays for embedding each bridged question (Gemini); the bridge is
+limited to 120 requests a minute in total and logs status, count and time only (never the
+question). Search returns the passages the website's SAATHI would consider (hybrid search,
+with the English version of a Hindi question searched too), with the knowledge base's
+version so RAS Bandhu can drop cached answers when material changes. If FlashGyan is down,
+SAATHI on RAS Bandhu says it can't search; RAS Bandhu's answer writing doesn't use it.
