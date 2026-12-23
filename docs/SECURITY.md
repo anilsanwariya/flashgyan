@@ -55,6 +55,14 @@ function must check the role** (checked for every function on 14 December 2026).
   - Students never write `profiles` themselves; linking runs with the service role.
   - Telegram-only accounts have an address no mail reaches, so they sign in only through
     Telegram and can't be disconnected from it.
+  - **Deleting an account** (`account-delete.server.ts`, ADR-059): only the signed-in student
+    deletes their own, after typing DELETE, at most 3 tries an hour; staff and admins are
+    refused. `aw_forget_user` clears unpaid orders, unused link codes and, for the linked
+    Telegram, its profile, bot sessions and SAATHI chat memory; deleting the auth user
+    cascades the rest; then the copy files are removed. Purchases (invoices) and staff
+    earnings and payouts are kept with the account link set to null, and an evaluator's or
+    mentor's earning keeps its amount when the student's copy or call goes. Until migration
+    `20270101100000_account_deletion` runs nothing is deleted.
 
 ### Database
 

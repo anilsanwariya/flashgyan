@@ -249,7 +249,7 @@ export type Billing = { name?: string; gstin?: string; state?: string };
 
 type InvoiceRow = {
   id: string;
-  user_id: string;
+  user_id: string | null;
   plan: { name: string; validity_days: number };
   status: string;
   source: string;
@@ -385,7 +385,9 @@ async function invoiceNumber(subId: string, at: Date): Promise<string> {
 }
 
 // Who bought it, for the invoice: their billing name, else email or Telegram name.
-async function buyerLabel(userId: string): Promise<string> {
+// A deleted account's invoice keeps its billing details but has no name or email.
+async function buyerLabel(userId: string | null): Promise<string> {
+  if (!userId) return "Deleted account";
   const { data } = await supabaseAdmin.auth.admin.getUserById(userId);
   const meta = (data?.user?.user_metadata ?? {}) as { full_name?: string; name?: string };
   const email = data?.user?.email;
@@ -395,7 +397,8 @@ async function buyerLabel(userId: string): Promise<string> {
   return (await studentNames([userId])).get(userId) ?? "Student";
 }
 
-async function buyerEmail(userId: string): Promise<string | null> {
+async function buyerEmail(userId: string | null): Promise<string | null> {
+  if (!userId) return null;
   const { data } = await supabaseAdmin.auth.admin.getUserById(userId);
   const email = data?.user?.email;
   return email && !isPlaceholderEmail(email) ? email : null;

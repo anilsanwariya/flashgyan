@@ -50,6 +50,7 @@ export type AwOverview = {
 
 type SaleRow = {
   id: string;
+  // null once the student deleted their account (ADR-059).
   user_id: string;
   plan_id: string;
   plan: { name: string } | null;
@@ -96,10 +97,12 @@ async function salesPart(now: Date): Promise<AwOverview["sales"]> {
   const last = rows.filter((s) => paid(s) && inLast(s));
   const firstStart = new Map<string, number>();
   for (const s of rows) {
+    // A deleted account's purchases still count as sales, not as a student.
+    if (!s.user_id) continue;
     const t = Date.parse(at(s));
     if (!firstStart.has(s.user_id) || t < firstStart.get(s.user_id)!) firstStart.set(s.user_id, t);
   }
-  const active = new Set(rows.filter((s) => isRunning(s, now)).map((s) => s.user_id));
+  const active = new Set(rows.filter((s) => s.user_id && isRunning(s, now)).map((s) => s.user_id));
   const top = new Map<string, PlanSales>();
   for (const s of month) {
     const row = top.get(s.plan_id) ?? {

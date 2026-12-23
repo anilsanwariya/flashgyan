@@ -269,6 +269,7 @@ export async function remindersStep(now: Date = new Date()): Promise<number> {
     .from("aw_subscriptions")
     .select("id, user_id, plan_id, plan, status, starts_at, ends_at, created_at")
     .eq("status", "active")
+    .not("user_id", "is", null)
     .gt("ends_at", now.toISOString())
     .limit(20_000);
   if (subError) {

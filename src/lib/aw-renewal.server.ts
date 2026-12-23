@@ -29,6 +29,7 @@ export async function renewalAdmin(now = new Date()): Promise<RenewalAdmin> {
     .from("aw_subscriptions")
     .select("id, user_id, plan_id, plan, status, starts_at, ends_at, created_at")
     .in("status", ["active"])
+    .not("user_id", "is", null)
     .gte("ends_at", since)
     .limit(20_000);
   if (error) {

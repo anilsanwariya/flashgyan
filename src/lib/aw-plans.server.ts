@@ -604,12 +604,13 @@ export async function sales(status: SubscriptionStatus | "all"): Promise<Sale[]>
     .map(withLiveStatus)
     .filter((s) => status === "all" || s.status === status);
   const [names, extras] = await Promise.all([
-    studentNames([...new Set(rows.map((r) => r.user_id))]),
+    studentNames([...new Set(rows.flatMap((r) => (r.user_id ? [r.user_id] : [])))]),
     salesExtras(rows.map((r) => r.id)),
   ]);
   return rows.map((r) => ({
     ...r,
-    student: names.get(r.user_id) ?? r.user_id.slice(0, 8),
+    // A deleted account's purchases are kept without it (ADR-059).
+    student: r.user_id ? (names.get(r.user_id) ?? r.user_id.slice(0, 8)) : "Deleted account",
     invoice_no: extras.get(r.id)?.invoice_no ?? null,
     coupon_code: extras.get(r.id)?.coupon_code ?? null,
     discount_paise: extras.get(r.id)?.discount_paise ?? 0,
