@@ -528,8 +528,8 @@ as RAS Mains answer writing. Free study stays open without signing in, as ADR-00
 - **Connecting:** on `/account`, "Connect Telegram" links directly inside the mini app, or
   in a browser sends a one-use bot link (`/start link_<code>`, 30 minutes, stored in
   `bot_settings`). A Telegram-only account linked to that Telegram is **merged** into the
-  website account: its rows move (`STUDENT_TABLES` in `_shared/tg-link.ts`) and it is
-  deleted. A Telegram linked to another real account is never taken over.
+  website account: its rows move (`STUDENT_COLUMNS` in `_shared/tg-link.ts`) and it is
+  deleted. Since ADR-057 the bot asks "Yes / No" before linking. A Telegram linked to another real account is never taken over.
 - **Admins** never sign in through Telegram: their accounts need the admin sign-in with
   the authenticator code.
 - **Google inside Telegram:** Google refuses sign-in in in-app browsers, so there the
@@ -1103,3 +1103,31 @@ restore the old vulnerable line. The dependency scanner reports that it cannot c
 URL package, so its installed version must be inspected directly. PDF text extraction and
 canvas rendering, Mermaid SVG rendering, Word conversion and both knowledge and MCQ
 spreadsheet imports were exercised with local fixtures after the upgrade.
+
+## ADR-057: The bot asks before linking, and refuses unsigned updates (23 December 2026)
+
+**Decision:**
+- `/start link_<code>` no longer links at once. The bot shows the account the code belongs
+  to (masked email, or the first name for a Telegram-only account) with "✅ Yes, connect"
+  and "No" buttons (`lk:<code>` / `lk:no`), and uses the code up only on Yes. When this
+  Telegram has a Telegram-only account, the question says its plans, credits and copies
+  will move.
+- A merge moves every student table (`STUDENT_COLUMNS`: subscriptions, credits, calls,
+  copies, re-evaluations, ratings, chat read-markers and the student's chat messages), not
+  only three; deleting the Telegram-only account used to delete the rest, including
+  mentors' call earnings. Reminder markers and settings go with the old account.
+- The bot refuses every update when no webhook secret is stored or the settings can't be
+  read, and reads only its own settings rows (an unfiltered read stops at 1,000 rows, and
+  link codes live in the same table).
+- At most 10 link codes per account an hour; expired ones are deleted when a new one is
+  made.
+- `initData` older than an hour can't mint a sign-in token, make a Telegram-only account
+  or link one (reading it for counting stays at a day).
+
+**Reason:** the security audit of 23 December 2026 found that anyone could send a student
+their own link and take the student's Telegram (and a Telegram-only student's purchases),
+and that the bot accepted fake updates whenever its secret was missing.
+
+**Consequence:** the webhook secret must be set (Admin → Telegram bot → Connection) before
+the bot is redeployed, or the bot ignores Telegram. Inside the mini app, a student who left
+it open for over an hour and then signs in is asked to close and reopen it.

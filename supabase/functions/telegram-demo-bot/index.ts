@@ -20,7 +20,21 @@ import {
   type StyleContent,
 } from "../_shared/ca-style-check.ts";
 import { parseSync, syncMessages } from "../_shared/ca-translate.ts";
-import { LINK_CODE_PREFIX, LINK_START_RE, linkResultText, linkTelegram, upsertTelegramProfile } from "../_shared/tg-link.ts";
+import {
+  LINK_DECLINED,
+  LINK_EXPIRED,
+  LINK_START_RE,
+  claimLinkCode,
+  hasTelegramOnlyAccount,
+  linkAccountLabel,
+  linkChoiceData,
+  linkConfirmText,
+  linkResultText,
+  linkTelegram,
+  parseLinkChoice,
+  peekLinkCode,
+  upsertTelegramProfile,
+} from "../_shared/tg-link.ts";
 import { fixShortForms, type GlossaryEntry } from "../_shared/ca-hindi.ts";
 import { CHECK_PHOTO_MAX_BYTES, checkQuestionInput, pickCheckPhoto, validCheckAnswer, type CheckPhoto } from "../_shared/telegram-check-input.ts";
 import {
@@ -199,7 +213,12 @@ async function getSettings(fresh = false): Promise<BotSettings> {
   if (!fresh && cache.settings && Date.now() - cache.settings.at < CACHE_MS) {
     return cache.settings.value;
   }
-  const { data, error } = await supabase.from("bot_settings").select("key, value");
+  // Only the settings' own rows: bot_settings also holds link codes, drafts and
+  // other state, and an unfiltered read is cut off at 1,000 rows.
+  const { data, error } = await supabase
+    .from("bot_settings")
+    .select("key, value")
+    .in("key", Object.keys(DEFAULT_SETTINGS));
   if (error) {
     if (isMissingTable(error)) botAdminReady = false;
     else console.error("bot settings", error.message);
@@ -2486,20 +2505,54 @@ async function handleTextLegacy(chat_id: number, user_id: number, text: string, 
   else await tg("sendMessage", { chat_id, text: DEFAULT_SETTINGS.fallback_text });
 }
 
-// Links this Telegram user to the website account that made the code (one use, 30 minutes).
+// "Connect Telegram" from the website (a code that works once, for 30 minutes):
+// shows which account the code would link this Telegram user to, and links only
+// after "Yes" (linkAccountChoice). The code stays unused until then.
 // deno-lint-ignore no-explicit-any
 async function handleAccountLink(chat_id: number, from: any, code: string) {
-  const key = `${LINK_CODE_PREFIX}${code}`;
-  const { data } = await supabase.from("bot_settings").select("value").eq("key", key).maybeSingle();
-  const value = data?.value as { user_id?: string; expires_at?: string } | undefined;
-  if (!value?.user_id || !value.expires_at || Date.parse(value.expires_at) < Date.now()) {
-    await tg("sendMessage", {
-      chat_id,
-      text: "This link has expired. Open your FlashGyan account page and tap Connect Telegram again.",
-    });
+  const value = await peekLinkCode(supabase, code);
+  if (!value) {
+    await tg("sendMessage", { chat_id, text: LINK_EXPIRED });
     return;
   }
-  await supabase.from("bot_settings").delete().eq("key", key);
+  const { data } = await supabase.auth.admin.getUserById(value.user_id);
+  const user = data?.user;
+  if (!user) {
+    await tg("sendMessage", { chat_id, text: LINK_EXPIRED });
+    return;
+  }
+  const label = linkAccountLabel(user.email, user.user_metadata?.full_name ?? null);
+  const merging = await hasTelegramOnlyAccount(supabase, from.id);
+  await tg("sendMessage", {
+    chat_id,
+    text: linkConfirmText(label, merging),
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "✅ Yes, connect", callback_data: linkChoiceData(code) },
+          { text: "No", callback_data: linkChoiceData(null) },
+        ],
+      ],
+    },
+  });
+}
+
+// The answer to handleAccountLink's question, from the Telegram user who tapped it.
+// deno-lint-ignore no-explicit-any
+async function linkAccountChoice(chat_id: number, message_id: number, from: any, data: string) {
+  const choice = parseLinkChoice(data);
+  // The buttons go, so a second tap does nothing.
+  await tg("editMessageReplyMarkup", { chat_id, message_id, reply_markup: { inline_keyboard: [] } });
+  if (!choice) return;
+  if (!choice.yes) {
+    await tg("sendMessage", { chat_id, text: LINK_DECLINED });
+    return;
+  }
+  const value = await claimLinkCode(supabase, choice.code);
+  if (!value) {
+    await tg("sendMessage", { chat_id, text: LINK_EXPIRED });
+    return;
+  }
   try {
     await upsertTelegramProfile(supabase, from);
     const result = await linkTelegram(supabase, from.id, value.user_id);
@@ -2633,13 +2686,18 @@ async function handleMyChatMember(update: any) {
   await supabase.from("bot_users").update({ blocked }).eq("chat_id", chat_id);
 }
 
-// Requests from Telegram carry the secret set with setWebhook. Until a secret
-// is configured in the admin panel, all requests are accepted as before.
+// Requests from Telegram carry the secret set with setWebhook (Admin → Telegram →
+// set up the webhook). Without a stored secret, or when it can't be read, every
+// request is refused: accepting them would let anyone send the bot fake updates.
 async function verifyTelegramSecret(req: Request): Promise<boolean> {
   const got = req.headers.get("x-telegram-bot-api-secret-token");
   let expected = (await getSettings()).webhook_secret;
-  if (expected && !sameSecret(got, expected)) expected = (await getSettings(true)).webhook_secret;
-  return !expected || sameSecret(got, expected);
+  if (!expected || !sameSecret(got, expected)) expected = (await getSettings(true)).webhook_secret;
+  if (!expected) {
+    console.error("No webhook secret stored: set up the webhook in Admin → Telegram. Update refused.");
+    return false;
+  }
+  return sameSecret(got, expected);
 }
 
 // Constant-time string comparison, so response timing reveals nothing about the secret.
@@ -2701,7 +2759,10 @@ Deno.serve(async (req) => {
       await trackUser(cq.from, chat_id);
       await tg("answerCallbackQuery", { callback_query_id: cq.id });
 
-      if (data === "awc_menu") {
+      if (data.startsWith("lk:")) {
+        // Only in a private chat, so the tap is the linking user's own.
+        if (cq.message.chat.type === "private") await linkAccountChoice(chat_id, message_id, cq.from, data);
+      } else if (data === "awc_menu") {
         await startAnswerCopy(chat_id);
       } else if (data.startsWith("awc:")) {
         await chooseCopyTarget(chat_id, message_id, data, cq.message.reply_markup);

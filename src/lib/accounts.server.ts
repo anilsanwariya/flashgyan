@@ -31,12 +31,23 @@ export type AccountInfo = {
   telegram: { telegram_id: number; username: string | null; first_name: string | null } | null;
 };
 
-// The Telegram user in a mini app's initData; throws when the signature is bad.
-export function telegramUser(initData: string): TelegramUserFields {
+// How old a mini app's initData may be when it signs someone in, makes an account
+// or links one. A copy of initData that leaks (a screenshot of the link, a log)
+// then works for an hour, not a day. Telegram makes fresh initData each time the
+// mini app is opened.
+export const SIGN_IN_MAX_AGE_SECONDS = 3600;
+export const STALE_SIGN_IN =
+  "This Telegram sign-in has expired. Close FlashGyan and open it again from the bot.";
+
+// The Telegram user in a mini app's initData; throws when the signature is bad
+// or the data is older than maxAgeSeconds.
+export function telegramUser(initData: string, maxAgeSeconds = 86400): TelegramUserFields {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("TELEGRAM_BOT_TOKEN not configured");
-  const verified = verifyInitData(initData, token);
-  if (!verified?.user) throw new Error("Invalid Telegram sign-in");
+  if (!verifyInitData(initData, token)) throw new Error("Invalid Telegram sign-in");
+  const verified = verifyInitData(initData, token, maxAgeSeconds);
+  if (!verified) throw new Error(STALE_SIGN_IN);
+  if (!verified.user) throw new Error("Invalid Telegram sign-in");
   const u = JSON.parse(verified.user) as TelegramUserFields;
   if (!Number.isSafeInteger(u.id)) throw new Error("Invalid Telegram user");
   return u;
@@ -113,24 +124,43 @@ export async function telegramSignIn(
   let userId = await linkedUserId(supabaseAdmin, u.id);
   if (!userId) {
     if (!create) return { status: "not_linked" };
+    telegramUser(initData, SIGN_IN_MAX_AGE_SECONDS);
     userId = await createTelegramOnlyAccount(u);
   }
   if (await isAdminUser(userId)) return { status: "not_linked" };
-  const token_hash = currentUserId === userId ? null : await signInToken(userId);
+  if (currentUserId === userId) return { status: "signed_in", user_id: userId, token_hash: null };
+  // A sign-in token only for fresh initData.
+  telegramUser(initData, SIGN_IN_MAX_AGE_SECONDS);
+  const token_hash = await signInToken(userId);
   return { status: "signed_in", user_id: userId, token_hash };
 }
 
 // Links the Telegram user opening the mini app to the signed-in account.
 export async function linkTelegramHere(userId: string, initData: string): Promise<LinkResult> {
-  const u = telegramUser(initData);
+  const u = telegramUser(initData, SIGN_IN_MAX_AGE_SECONDS);
   await requireAccountsMigration();
   await upsertTelegramProfile(supabaseAdmin, u);
   return linkTelegram(supabaseAdmin, u.id, userId);
 }
 
 // A code for the bot (/start link_<code>), for linking from a normal browser.
+export const LINK_CODES_PER_HOUR = 10;
+
 export async function createLinkCode(userId: string): Promise<{ url: string; expires_at: string }> {
   await requireAccountsMigration();
+  const { data: allowed, error: limitError } = await supabaseAdmin.rpc(
+    "saathi_consume_rate_limit" as never,
+    { rl_key: `tg-link:${userId}`, window_seconds: 3600, max_hits: LINK_CODES_PER_HOUR } as never,
+  );
+  if (!limitError && allowed === false) {
+    throw new Error("Too many Telegram links in an hour. Please try again later.");
+  }
+  // Codes nobody used: their rows go once they have expired.
+  await supabaseAdmin
+    .from("bot_settings")
+    .delete()
+    .like("key", `${LINK_CODE_PREFIX}%`)
+    .lt("updated_at", new Date(Date.now() - LINK_CODE_MINUTES * 60_000).toISOString());
   const code = randomBytes(18)
     .toString("base64url")
     .replace(/[^A-Za-z0-9]/g, "")

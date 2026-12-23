@@ -43,9 +43,15 @@ function must check the role** (checked for every function on 14 December 2026).
 - **Student accounts** (`accounts.server.ts`, `_shared/tg-link.ts`):
   - Telegram sign-in trusts only `initData` checked with the bot token on the server, then
     makes a one-time token for the linked account; it never signs in to an admin account.
-  - Linking: the bot link code is random, used once and expires after 30 minutes; a
-    Telegram linked to another real account is never taken over; only a Telegram-only
-    account is merged and deleted.
+    A sign-in token, a new Telegram-only account or a link needs `initData` from the last
+    hour (`SIGN_IN_MAX_AGE_SECONDS`), so a leaked copy stops working soon.
+  - Linking: the bot link code is random, used once and expires after 30 minutes; at most
+    10 are made per account an hour, and expired ones are deleted. **The bot asks first**:
+    it shows the code's account (`s•••@gmail.com`) with "Yes, connect" / "No" buttons and
+    links only on Yes, so a link someone else sends can't quietly take a student's
+    Telegram (or a Telegram-only student's plans). A Telegram linked to another real
+    account is never taken over; only a Telegram-only account is merged, its rows moved
+    (`STUDENT_COLUMNS`) and then deleted.
   - Students never write `profiles` themselves; linking runs with the service role.
   - Telegram-only accounts have an address no mail reaches, so they sign in only through
     Telegram and can't be disconnected from it.
@@ -272,7 +278,7 @@ IP and site-wide through `saathi_consume_rate_limit`.
 | `recordPracticeSession` (finished-session count) | 60 per IP per hour, 200,000 a day site-wide |
 | Telegram bot `/ask`, `/answer` and plain questions | 8 a minute and 150 a day per Telegram user; 400 a minute bot-wide |
 | `/api/ca/tick` and the bot's `?task=broadcast` | Do only work that is already due; safe to call without credentials |
-| Telegram webhook | Checks Telegram's `X-Telegram-Bot-Api-Secret-Token` header once a secret is set in Admin → Telegram bot → Connection; **accepts everything until then** |
+| Telegram webhook | Checks Telegram's `X-Telegram-Bot-Api-Secret-Token` header against the secret set in Admin → Telegram bot → Connection; **refuses every update** when no secret is stored or it can't be read |
 
 A new public endpoint needs input validation **and** a rate limit, especially if it calls AI.
 
@@ -338,7 +344,8 @@ All 20 checks on the code (not the live site or dashboards):
 | Multi-factor authentication | **Fixed 5 November 2026:** admins need an authenticator-app code (TOTP), enforced in the sign-in page, every admin server function and the database's `has_role` |
 | Admin sessions in `localStorage` | Accepted (Supabase default); keep XSS out and add a CSP |
 | Security headers | **Open:** no Content-Security-Policy, `X-Frame-Options` or HSTS |
-| Webhook | **Open until set:** the bot accepts unsigned requests until a secret is set in Admin → Telegram bot → Connection |
+| Webhook | **Fixed 23 December 2026 (ADR-057):** the bot refuses unsigned requests, and requests when its secret can't be read; it reads only its own settings rows |
+| Telegram linking | **Fixed 23 December 2026 (ADR-057):** the bot asks before linking; a merge moves all of a student's rows; sign-in `initData` lasts an hour |
 | Passwords | Supabase bcrypt. **Open:** set the server-side minimum to 8 and turn on leaked-password protection in Supabase Auth |
 | Feature locks | Flashcards and MCQ locks only change the homepage button; only the SAATHI lock is enforced on the server |
 | SSRF | Low: only admin-entered addresses and news links are fetched, from Cloudflare Workers |
