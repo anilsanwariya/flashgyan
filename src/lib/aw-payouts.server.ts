@@ -168,10 +168,13 @@ export type PayoutPreview = {
   total_paise: number;
   // Unpaid earnings from before the period, so nothing is forgotten.
   older_unpaid_paise: number;
+  // When it was read: paying it marks only earnings from up to then.
+  as_of: string;
 };
 
 export async function payoutPreview(p: Period): Promise<PayoutPreview> {
   const { start, end } = range(p);
+  const asOf = new Date().toISOString();
   const [earnings, older] = await Promise.all([
     unpaidIn(start, end),
     allRows<{ amount_paise: number }>((from, to) =>
@@ -193,6 +196,7 @@ export async function payoutPreview(p: Period): Promise<PayoutPreview> {
     lines,
     total_paise: staff.reduce((n, s) => n + s.amount_paise, 0),
     older_unpaid_paise: older.reduce((n, r) => n + r.amount_paise, 0),
+    as_of: asOf,
   };
 }
 
@@ -201,7 +205,8 @@ export type PaidOut = { staff_id: string; name: string; items: number; amount_pa
 // Marks one person's unpaid earnings in the period as paid, with a payout
 // record when the migration has run. Earnings already marked paid (another
 // admin at the same moment) are left alone, and the record shows only what
-// this call marked.
+// this call marked. With asOf (when the admin's screen was read), earnings
+// that came in after it aren't marked: the admin is paying what they saw.
 async function payOne(
   staffId: string,
   p: Period,
@@ -209,8 +214,12 @@ async function payOne(
   end: string,
   reference: string,
   adminId: string | null,
+  asOf?: string,
 ): Promise<{ items: number; amount_paise: number }> {
-  const earnings = await unpaidIn(start, end, staffId);
+  const cutoff = asOf ? Date.parse(asOf) : NaN;
+  const earnings = (await unpaidIn(start, end, staffId)).filter(
+    (e) => Number.isNaN(cutoff) || Date.parse(e.created_at) <= cutoff,
+  );
   if (!earnings.length) return { items: 0, amount_paise: 0 };
 
   let payoutId: string | null = null;
@@ -261,14 +270,14 @@ async function payOne(
 }
 
 export async function payOut(
-  input: Period & { staff_ids: string[]; reference: string },
+  input: Period & { staff_ids: string[]; reference: string; as_of?: string },
   adminId: string,
 ): Promise<{ paid: PaidOut[]; total_paise: number }> {
   const { start, end } = range(input);
   const who = await people(input.staff_ids);
   const paid: PaidOut[] = [];
   for (const id of [...new Set(input.staff_ids)]) {
-    const r = await payOne(id, input, start, end, input.reference.trim(), adminId);
+    const r = await payOne(id, input, start, end, input.reference.trim(), adminId, input.as_of);
     if (r.items) paid.push({ staff_id: id, name: who.get(id)?.name ?? id.slice(0, 8), ...r });
   }
   return { paid, total_paise: paid.reduce((n, r) => n + r.amount_paise, 0) };
@@ -278,6 +287,7 @@ export async function payOut(
 export async function payAll(
   staffId: string,
   adminId: string | null,
+  asOf?: string,
 ): Promise<{ paise: number; copies: number }> {
   const { data, error } = await db
     .from("aw_earnings")
@@ -294,7 +304,7 @@ export async function payAll(
   // The day after today, in case an earning lands while this runs.
   const end = new Date(now.getTime() + 2 * 86_400_000).toISOString();
   const start = new Date(first.created_at).toISOString();
-  const r = await payOne(staffId, p, start, end, "", adminId);
+  const r = await payOne(staffId, p, start, end, "", adminId, asOf);
   return { paise: r.amount_paise, copies: r.items };
 }
 

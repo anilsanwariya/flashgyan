@@ -9,7 +9,7 @@ export const Route = createFileRoute("/api/saathi/ask")({
         const userId = await callerFrom(request);
         if (userId instanceof Response) return userId;
         const { handleSaathiAsk } = await import("@/lib/saathi-ask.server");
-        return handleSaathiAsk(request);
+        return handleSaathiAsk(request, userId);
       },
     },
   },

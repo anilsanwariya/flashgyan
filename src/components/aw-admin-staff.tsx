@@ -100,7 +100,12 @@ export function StaffSection() {
             </thead>
             <tbody>
               {rows.map((s) => (
-                <StaffRow key={s.user_id} s={s} onEdit={() => setEditing(toForm(s))} />
+                <StaffRow
+                  key={s.user_id}
+                  s={s}
+                  asOf={staff.data?.as_of}
+                  onEdit={() => setEditing(toForm(s))}
+                />
               ))}
             </tbody>
           </table>
@@ -134,7 +139,7 @@ function toForm(s: StaffAdminRow): Form {
   };
 }
 
-function StaffRow({ s, onEdit }: { s: StaffAdminRow; onEdit: () => void }) {
+function StaffRow({ s, asOf, onEdit }: { s: StaffAdminRow; asOf?: string; onEdit: () => void }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
 
@@ -142,7 +147,7 @@ function StaffRow({ s, onEdit }: { s: StaffAdminRow; onEdit: () => void }) {
     if (!window.confirm(`Mark ${rupees(s.unpaid_paise)} as paid to ${s.name}?`)) return;
     setBusy(true);
     try {
-      const r = await adminMarkPaid({ data: { staff_id: s.user_id } });
+      const r = await adminMarkPaid({ data: { staff_id: s.user_id, as_of: asOf } });
       toast.success(`${rupees(r.paise)} for ${r.copies} copies and calls marked paid`);
       await Promise.all([
         qc.invalidateQueries({ queryKey: KEY }),

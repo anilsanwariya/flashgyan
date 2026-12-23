@@ -39,8 +39,8 @@ const askSchema = z.object({
   marks: z.number().int().min(1).max(50).nullish(),
 });
 
-// Per-IP limits for the signed-in endpoint, plus a site-wide ceiling as a backstop
-// against credit drain from many accounts or IPs.
+// Per-caller limits (the signed-in account, else the IP address), plus a
+// site-wide ceiling as a backstop against credit drain from many accounts.
 const LIMITS = [
   { scope: "ip", suffix: "min", windowSeconds: 60, maxHits: 8 },
   { scope: "ip", suffix: "day", windowSeconds: 86_400, maxHits: 150 },
@@ -106,14 +106,20 @@ export function clientIp(request: Request): string | null {
 }
 
 // Returns false when any limit is exceeded. Fails open if the limiter itself
-// errors, so a database hiccup never locks students out.
-export async function consumeSaathiRateLimit(request: Request, bucket = "ask"): Promise<boolean> {
-  const ip = clientIp(request);
+// errors, so a database hiccup never locks students out. With a signed-in
+// account, its limits follow the account, not the IP address (which a caller
+// can change, and which many students share on one network).
+export async function consumeSaathiRateLimit(
+  request: Request,
+  bucket = "ask",
+  userId?: string | null,
+): Promise<boolean> {
+  const who = userId ? `user:${userId}` : clientIp(request) ? `ip:${clientIp(request)}` : null;
   for (const limit of LIMITS) {
-    if (limit.scope === "ip" && !ip) continue;
+    if (limit.scope === "ip" && !who) continue;
     const key =
       limit.scope === "ip"
-        ? `${bucket}:ip:${ip}:${limit.suffix}`
+        ? `${bucket}:${who}:${limit.suffix}`
         : `${bucket}:global:${limit.suffix}`;
     const { data, error } = await supabaseAdmin.rpc(
       "saathi_consume_rate_limit" as never,
@@ -187,7 +193,7 @@ function jsonError(message: string, status: number) {
   return Response.json({ error: message }, { status });
 }
 
-export async function handleSaathiAsk(request: Request): Promise<Response> {
+export async function handleSaathiAsk(request: Request, userId?: string): Promise<Response> {
   let input: z.infer<typeof askSchema>;
   try {
     input = askSchema.parse(await request.json());
@@ -195,7 +201,10 @@ export async function handleSaathiAsk(request: Request): Promise<Response> {
     return jsonError("Invalid request.", 400);
   }
 
-  const [locked, allowed] = await Promise.all([isSaathiLocked(), consumeSaathiRateLimit(request)]);
+  const [locked, allowed] = await Promise.all([
+    isSaathiLocked(),
+    consumeSaathiRateLimit(request, "ask", userId),
+  ]);
   if (locked) return jsonError("SAATHI is coming soon!", 403);
   if (!allowed) {
     return jsonError("You're asking too fast. Please wait a minute and try again.", 429);

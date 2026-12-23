@@ -40,6 +40,8 @@ export const adminPayOut = createServerFn({ method: "POST" })
       .extend({
         staff_ids: z.array(z.string().uuid()).min(1).max(200),
         reference: z.string().trim().max(200),
+        // When the preview was read; only earnings up to then are marked.
+        as_of: z.string().datetime({ offset: true }).optional(),
       })
       .parse(d),
   )

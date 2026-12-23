@@ -105,10 +105,12 @@ export const reviewCopy = createServerFn({ method: "POST" })
 
 export const adminGetStaff = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }): Promise<{ ready: boolean; staff: StaffAdminRow[] }> => {
-    await assertAdmin(context.userId);
-    return (await server()).adminStaff();
-  });
+  .handler(
+    async ({ context }): Promise<{ ready: boolean; staff: StaffAdminRow[]; as_of?: string }> => {
+      await assertAdmin(context.userId);
+      return (await server()).adminStaff();
+    },
+  );
 
 const paise = z.number().int().min(0).max(10_000_00);
 
@@ -137,8 +139,16 @@ export const adminSaveStaff = createServerFn({ method: "POST" })
 
 export const adminMarkPaid = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ staff_id: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        staff_id: z.string().uuid(),
+        // When the staff list was read; only earnings up to then are marked.
+        as_of: z.string().datetime({ offset: true }).optional(),
+      })
+      .parse(d),
+  )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.userId);
-    return (await server()).markPaid(data.staff_id, context.userId);
+    return (await server()).markPaid(data.staff_id, context.userId, data.as_of);
   });

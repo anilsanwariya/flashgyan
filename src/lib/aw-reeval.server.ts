@@ -236,6 +236,17 @@ async function openRow(reevalId: string): Promise<ReevalRow> {
   return r;
 }
 
+// Whether a checked PDF is already the copy's, or was kept by an earlier answer.
+async function pathInUse(copyId: string, path: string): Promise<boolean> {
+  const [copy, earlier] = await Promise.all([
+    db.from("aw_copies").select("id").eq("id", copyId).eq("checked_path", path).limit(1),
+    db.from("aw_reevals").select("id").eq("old_checked_path", path).limit(1),
+  ]);
+  // When it can't be told, it's treated as in use and kept.
+  if (copy.error || earlier.error) return true;
+  return Boolean(copy.data?.length || earlier.data?.length);
+}
+
 async function copyCode(copyId: string): Promise<{ code: string; max_marks: number | null }> {
   const { data, error } = await db
     .from("aw_copies")
@@ -299,10 +310,19 @@ export async function decideReeval(
     throw new Error(`Marks must be between 0 and ${max ?? "the total"}, in whole or half marks.`);
 
   const path = input.checked_path;
-  const dropUpload = () => (path ? store().remove([path]) : Promise.resolve());
+  // Only a new upload is removed when this fails: never a file the copy (or an
+  // earlier answer) already uses, whose path a mentor could send again.
+  let ownUpload = Boolean(path);
+  const dropUpload = () =>
+    path && ownUpload
+      ? store()
+          .remove([path])
+          .then(() => undefined)
+      : Promise.resolve();
   if (path) {
     if (!path.startsWith(`checked/${copy.code}-r`) || !path.endsWith(".pdf"))
       throw new Error("That upload belongs to another copy.");
+    ownUpload = !(await pathInUse(r.copy_id, path));
     try {
       await checkUploadedPdf(path);
     } catch (e) {

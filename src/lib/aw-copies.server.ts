@@ -10,7 +10,9 @@ import { testForStudent } from "@/lib/aw-series.server";
 import {
   NO_EXTRAS,
   copyExtras,
+  dailyUsedOn,
   dailyUsedToday,
+  istMidnightOf,
   listSubjects,
   pickedSubject,
   setCopyExtras,
@@ -375,14 +377,16 @@ async function todaysQuestionFor(
   return q;
 }
 
-// Today's daily answers left, besides the copy being sent; stops when none
-// are. Each question in a daily copy uses one.
+// The day's daily answers left (today's, or those of the day a copy was
+// started), besides the copy being sent; stops when none are. Each question in
+// a daily copy uses one.
 async function assertDailyLeft(
   userId: string,
   mine: Awaited<ReturnType<typeof myAnswerWriting>>,
   leaveOut?: string,
+  day = istDay(),
 ): Promise<number> {
-  const left = dailyLeft(mine.daily_answers, await dailyUsedToday(userId, leaveOut));
+  const left = dailyLeft(mine.daily_answers, await dailyUsedOn(userId, day, leaveOut));
   if (left <= 0) {
     throw new Error(
       `You've sent today's ${mine.daily_answers} answer${mine.daily_answers === 1 ? "" : "s"}. More tomorrow.`,
@@ -425,14 +429,14 @@ export async function submitCopy(
   if (copy.kind === "daily" && !copy.question_id) {
     if (!ownCopyDayOk(copy.created_at))
       throw new Error("This copy was started on another day. Please send it again.");
-    const left = await assertDailyLeft(userId, mine, copy.id);
+    const left = await assertDailyLeft(userId, mine, copy.id, istDay(new Date(copy.created_at)));
     counted = parts?.length ? parts : [{ pages, questions: 1 }];
     const problem = partsProblem(counted, { pages, maxQuestions: left });
     if (problem) throw new Error(problem);
   } else if (copy.kind === "daily") {
-    const q = await todaysQuestionFor(mine.active, copy.question_id ?? "", copy.created_at);
-    // Just after midnight it still counts for its own day, which was checked when it started.
-    if (q.day === istDay()) await assertDailyLeft(userId, mine, copy.id);
+    await todaysQuestionFor(mine.active, copy.question_id ?? "", copy.created_at);
+    // Counted for the day it was started, also when sent just after midnight.
+    await assertDailyLeft(userId, mine, copy.id, istDay(new Date(copy.created_at)));
     counted = [{ pages, questions: 1 }];
   } else if (copy.kind === "test") {
     const { data: t } = await db.from("aw_copies").select("test_id").eq("id", copy.id).single();
@@ -449,6 +453,37 @@ export async function submitCopy(
   const finalPath = `copies/${copy.code}.pdf`;
   const moved = await store().move(copy.answer_path, finalPath);
   if (moved.error && !/exists/i.test(moved.error.message)) fail(moved.error);
+
+  // A daily copy is counted and sent in one database step, one at a time for
+  // each student, so copies sent at the same moment can't all pass the limit
+  // checked above. Before that migration, the steps below do it.
+  if (copy.kind === "daily" && counted) {
+    const sent = await sendDaily(userId, copy, pages, finalPath, counted, mine.daily_answers);
+    if (sent === "daily_limit") {
+      // The file goes back to the draft, so nothing is lost.
+      await store().move(finalPath, copy.answer_path);
+      throw new Error(
+        `You've sent the day's ${mine.daily_answers} answer${mine.daily_answers === 1 ? "" : "s"}. More tomorrow.`,
+      );
+    }
+    if (sent !== "missing") {
+      const { data: now } = await db
+        .from("aw_copies")
+        .select(COPY_COLS)
+        .eq("id", copy.id)
+        .maybeSingle();
+      if (sent === "ok") {
+        const n = totalQuestions(counted);
+        await logEvent(
+          copy.id,
+          userId,
+          "submitted",
+          `${pages} page${pages === 1 ? "" : "s"}${n > 1 ? `, ${n} questions` : ""}`,
+        );
+      }
+      return (now as Copy | null) ?? copy;
+    }
+  }
 
   // Counted before it's sent, so today's total is right the moment it is.
   if (counted) {
@@ -477,6 +512,35 @@ export async function submitCopy(
     `${pages} page${pages === 1 ? "" : "s"}${n > 1 ? `, ${n} questions` : ""}`,
   );
   return (updated as Copy | null) ?? copy;
+}
+
+// Sends a daily copy through aw_send_daily (migration
+// 20270101090000_audit_money_limits); "missing" before it runs.
+async function sendDaily(
+  userId: string,
+  copy: Copy,
+  pages: number,
+  path: string,
+  parts: CopyPart[],
+  limit: number,
+): Promise<"ok" | "daily_limit" | "already" | "missing"> {
+  const { data, error } = await db.rpc("aw_send_daily", {
+    p_copy: copy.id,
+    p_user: userId,
+    p_pages: pages,
+    p_path: path,
+    p_parts: parts,
+    p_count: totalQuestions(parts),
+    p_limit: limit,
+    p_since: istMidnightOf(istDay(new Date(copy.created_at))),
+  });
+  if (error) {
+    if (error.code === "PGRST202" || /could not find the function/i.test(error.message))
+      return "missing";
+    fail(error);
+  }
+  if (data === "ok" || data === "daily_limit" || data === "already") return data;
+  throw new Error("Copy not found");
 }
 
 async function spendPaperCredit(userId: string, copy: Copy, active: Subscription[]) {

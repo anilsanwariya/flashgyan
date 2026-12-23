@@ -9,7 +9,7 @@ export const Route = createFileRoute("/api/saathi/check")({
         const userId = await callerFrom(request);
         if (userId instanceof Response) return userId;
         const { handleSaathiCheck } = await import("@/lib/saathi-check.server");
-        return handleSaathiCheck(request);
+        return handleSaathiCheck(request, userId);
       },
     },
   },

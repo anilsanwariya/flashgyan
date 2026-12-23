@@ -1131,3 +1131,36 @@ and that the bot accepted fake updates whenever its secret was missing.
 **Consequence:** the webhook secret must be set (Admin → Telegram bot → Connection) before
 the bot is redeployed, or the bot ignores Telegram. Inside the mini app, a student who left
 it open for over an hour and then signs in is asked to close and reopen it.
+
+## ADR-058: Money and limits are counted in one database step (23 December 2026)
+
+**Decision:**
+- Coupon uses go through `aw_claim_coupon` (migration `20270101090000_audit_money_limits`):
+  it locks the coupon row, checks its limit and, for a once-per-student coupon, inserts the
+  student's `aw_coupon_claims` row, then counts the use. A free plan that fails to start
+  gives its claim back (`aw_unclaim_coupon`). A quote counts other students' unpaid orders
+  from the last 30 minutes against a limited coupon.
+- A daily copy is sent by `aw_send_daily`: an advisory lock per student, the count of that
+  student's daily questions on the day the copy was started, and the move from draft to
+  submitted with its pages, file and question parts, all in one transaction. The server
+  still checks the same limit first, for a clear message.
+- SAATHI ask, quiz and check limits are keyed by the verified account, not the IP. The
+  answer check counts before the AI call and gives the count back when the check fails.
+- Payouts carry `as_of`, when the admin's preview or staff list was read; only earnings
+  made up to then are marked paid.
+- Razorpay orders use `payment_capture: 1`; checkouts are limited to 10 an hour per
+  student; webhook bodies are capped at 256 KB; an amount mismatch is logged and answered
+  200.
+- Answering a re-evaluation removes only a new upload when it fails.
+
+**Reason:** the security audit of 23 December 2026 found that several taps at once could
+use a once-per-student coupon more than once (each a free plan), send more daily answers
+than the plan allows, and run more answer checks than the daily three; that SAATHI's
+per-IP limits were easy to avoid by changing address and shared by students on one
+network; that a payout could mark earnings the admin never saw; and that a failed
+re-evaluation answer could delete the copy's current checked PDF.
+
+**Consequence:** until the migration is run in Lovable's SQL editor the website keeps the
+old behaviour (coupons through `aw_use_coupon`, the daily check in server code only, a
+failed check stays counted). Students behind one network no longer share one SAATHI limit;
+each account has its own.

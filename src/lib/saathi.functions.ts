@@ -490,12 +490,12 @@ export const saathiQuiz = createServerFn({ method: "POST" })
       })
       .parse(input),
   )
-  .handler(async ({ data }): Promise<SaathiQuizItem[]> => {
+  .handler(async ({ data, context }): Promise<SaathiQuizItem[]> => {
     const { getRequest } = await import("@tanstack/react-start/server");
     const { consumeSaathiRateLimit, isSaathiLocked, saathiRpc } =
       await import("@/lib/saathi-ask.server");
     if (await isSaathiLocked()) throw new Error("SAATHI is coming soon!");
-    if (!(await consumeSaathiRateLimit(getRequest(), "quiz"))) {
+    if (!(await consumeSaathiRateLimit(getRequest(), "quiz", context.userId))) {
       throw new Error("Too many requests. Please wait a minute and try again.");
     }
     const key = apiKey();

@@ -145,11 +145,20 @@ export async function setCopyExtras(
 
 // ---------- Daily answers used today ----------
 
-const istMidnight = () => `${istDay()}T00:00:00+05:30`;
+// India midnight that starts `day` (YYYY-MM-DD).
+export const istMidnightOf = (day: string) => `${day}T00:00:00+05:30`;
 
 // Questions answered in daily copies sent today (a copy counts its questions),
 // besides any copy left out. Before the migration each copy counts one.
-export async function dailyUsedToday(userId: string, leaveOut?: string): Promise<number> {
+export function dailyUsedToday(userId: string, leaveOut?: string): Promise<number> {
+  return dailyUsedOn(userId, istDay(), leaveOut);
+}
+
+// The same for the copies started on India day `day`: a copy counts against the
+// day it was started, even when it's sent in the half hour after midnight.
+export async function dailyUsedOn(userId: string, day: string, leaveOut?: string): Promise<number> {
+  const since = istMidnightOf(day);
+  const until = new Date(Date.parse(since) + 86_400_000).toISOString();
   const rows = (cols: string) => {
     let q = db
       .from("aw_copies")
@@ -157,7 +166,8 @@ export async function dailyUsedToday(userId: string, leaveOut?: string): Promise
       .eq("user_id", userId)
       .eq("kind", "daily")
       .neq("status", "draft")
-      .gte("created_at", istMidnight());
+      .gte("created_at", since)
+      .lt("created_at", until);
     if (leaveOut) q = q.neq("id", leaveOut);
     return q;
   };
