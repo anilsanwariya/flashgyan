@@ -4,6 +4,7 @@
 // collection and does as many small steps as fit in about 20 seconds:
 // read a site, pick headlines, fetch articles, then read and write them up
 // with the usual magazine pipeline.
+import { fetchableUrl } from "../../supabase/functions/_shared/fetchable-url.ts";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { saathiComplete, saathiErrorDetail } from "../../supabase/functions/_shared/saathi-core.ts";
 import {
@@ -1014,17 +1015,60 @@ async function triage(run: CaRun, sites: WatchSite[]): Promise<number> {
 // One page's text, for material the editor adds to a story: a PDF is parsed,
 // a web page read (Tavily first, then the page itself). Null when nothing
 // readable came back.
+// Largest page or PDF readPage reads; bigger ones stop at this many bytes.
+const PAGE_MAX_BYTES = 3_000_000;
+const PDF_MAX_BYTES = 40 * 1024 * 1024;
+const MAX_REDIRECTS = 5;
+
+// Reads at most `max` bytes of a body, then stops the download.
+async function readCapped(res: Response, max: number): Promise<Uint8Array> {
+  const reader = res.body?.getReader();
+  if (!reader) return new Uint8Array(await res.arrayBuffer()).slice(0, max);
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done || !value) break;
+    parts.push(value.subarray(0, Math.max(0, max - size)));
+    size += value.byteLength;
+    if (size >= max) {
+      await reader.cancel().catch(() => undefined);
+      break;
+    }
+  }
+  const out = new Uint8Array(Math.min(size, max));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
+}
+
 export async function readPage(url: string): Promise<{ title: string; text: string } | null> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/pdf,*/*" },
-    redirect: "follow",
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
+  // Redirects are followed by hand so each hop is checked like the link itself.
+  let target = fetchableUrl(url);
+  let res: Response | null = null;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (!target) throw new Error("That link can't be read (only public http and https links).");
+    res = await fetch(target, {
+      headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/pdf,*/*" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!next) break;
+    await res.body?.cancel().catch(() => undefined);
+    target = fetchableUrl(new URL(next, target).toString());
+    res = null;
+  }
+  if (!res || !target) throw new Error("That link redirects too many times.");
   if (!res.ok) throw new Error(`The page answered ${res.status}`);
   const type = res.headers.get("content-type") ?? "";
-  const name = decodeURIComponent(new URL(res.url || url).pathname.split("/").pop() ?? "");
+  const name = decodeURIComponent(target.pathname.split("/").pop() ?? "");
   if (/application\/pdf/i.test(type) || /\.pdf$/i.test(name)) {
-    const bytes = new Uint8Array(await res.arrayBuffer());
+    const bytes = await readCapped(res, PDF_MAX_BYTES + 1);
+    if (bytes.byteLength > PDF_MAX_BYTES) throw new Error("That PDF is too big (40 MB at most).");
     const { parsePdfBytes } = await import("@/lib/saathi-pdf.server");
     const { markdown } = await parsePdfBytes(bytes, {
       filename: name || "material.pdf",
@@ -1032,7 +1076,7 @@ export async function readPage(url: string): Promise<{ title: string; text: stri
     });
     return markdown.trim() ? { title: name.replace(/\.pdf$/i, "") || "PDF", text: markdown } : null;
   }
-  const html = (await res.text()).slice(0, 3_000_000);
+  const html = new TextDecoder().decode(await readCapped(res, PAGE_MAX_BYTES));
   const title =
     decodeEntities(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "")
       .replace(/\s+/g, " ")

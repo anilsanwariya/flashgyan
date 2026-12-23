@@ -423,36 +423,54 @@ export async function submitCopy(
   if (!copy || !copy.answer_path) throw new Error("Copy not found");
   if (copy.status !== "draft") return copy;
 
-  const pages = await checkUploadedPdf(copy.answer_path);
-  const mine = await myAnswerWriting(userId);
-  let counted: CopyPart[] | null = null;
-  if (copy.kind === "daily" && !copy.question_id) {
-    if (!ownCopyDayOk(copy.created_at))
-      throw new Error("This copy was started on another day. Please send it again.");
-    const left = await assertDailyLeft(userId, mine, copy.id, istDay(new Date(copy.created_at)));
-    counted = parts?.length ? parts : [{ pages, questions: 1 }];
-    const problem = partsProblem(counted, { pages, maxQuestions: left });
-    if (problem) throw new Error(problem);
-  } else if (copy.kind === "daily") {
-    await todaysQuestionFor(mine.active, copy.question_id ?? "", copy.created_at);
-    // Counted for the day it was started, also when sent just after midnight.
-    await assertDailyLeft(userId, mine, copy.id, istDay(new Date(copy.created_at)));
-    counted = [{ pages, questions: 1 }];
-  } else if (copy.kind === "test") {
-    const { data: t } = await db.from("aw_copies").select("test_id").eq("id", copy.id).single();
-    await testForStudent(
-      mine.active,
-      (t as { test_id: string | null } | null)?.test_id ?? "",
-      copy.created_at,
-    );
-  } else {
-    await spendPaperCredit(userId, copy, mine.active);
-  }
-
-  // Moved out of reach of the upload link, so a sent copy can't be replaced.
+  // Moved out of reach of the upload link first, then checked, so the file that is
+  // checked is the one that is sent: a new upload to the link after the check can't
+  // replace it. A file left there by an earlier try that didn't finish is replaced.
+  const draftPath = copy.answer_path;
   const finalPath = `copies/${copy.code}.pdf`;
-  const moved = await store().move(copy.answer_path, finalPath);
-  if (moved.error && !/exists/i.test(moved.error.message)) fail(moved.error);
+  let moved = await store().move(draftPath, finalPath);
+  if (moved.error && /exists/i.test(moved.error.message)) {
+    await store().remove([finalPath]);
+    moved = await store().move(draftPath, finalPath);
+  }
+  // Not moved now (no upload at the link): an earlier try may have moved it already.
+  const putBack = async () => {
+    if (!moved.error) await store().move(finalPath, draftPath);
+  };
+
+  let pages: number;
+  let mine: Awaited<ReturnType<typeof myAnswerWriting>>;
+  let counted: CopyPart[] | null = null;
+  try {
+    pages = await checkUploadedPdf(finalPath);
+    mine = await myAnswerWriting(userId);
+    if (copy.kind === "daily" && !copy.question_id) {
+      if (!ownCopyDayOk(copy.created_at))
+        throw new Error("This copy was started on another day. Please send it again.");
+      const left = await assertDailyLeft(userId, mine, copy.id, istDay(new Date(copy.created_at)));
+      counted = parts?.length ? parts : [{ pages, questions: 1 }];
+      const problem = partsProblem(counted, { pages, maxQuestions: left });
+      if (problem) throw new Error(problem);
+    } else if (copy.kind === "daily") {
+      await todaysQuestionFor(mine.active, copy.question_id ?? "", copy.created_at);
+      // Counted for the day it was started, also when sent just after midnight.
+      await assertDailyLeft(userId, mine, copy.id, istDay(new Date(copy.created_at)));
+      counted = [{ pages, questions: 1 }];
+    } else if (copy.kind === "test") {
+      const { data: t } = await db.from("aw_copies").select("test_id").eq("id", copy.id).single();
+      await testForStudent(
+        mine.active,
+        (t as { test_id: string | null } | null)?.test_id ?? "",
+        copy.created_at,
+      );
+    } else {
+      await spendPaperCredit(userId, copy, mine.active);
+    }
+  } catch (e) {
+    // The file goes back to the draft, so the student can fix it and send again.
+    await putBack();
+    throw e;
+  }
 
   // A daily copy is counted and sent in one database step, one at a time for
   // each student, so copies sent at the same moment can't all pass the limit
@@ -461,7 +479,7 @@ export async function submitCopy(
     const sent = await sendDaily(userId, copy, pages, finalPath, counted, mine.daily_answers);
     if (sent === "daily_limit") {
       // The file goes back to the draft, so nothing is lost.
-      await store().move(finalPath, copy.answer_path);
+      await putBack();
       throw new Error(
         `You've sent the day's ${mine.daily_answers} answer${mine.daily_answers === 1 ? "" : "s"}. More tomorrow.`,
       );

@@ -79,6 +79,15 @@ function must check the role** (checked for every function on 14 December 2026).
   the magazine renderer and shown in a shadow root. Its practice tests are made by the
   tick only for those days, and removed when a day is taken off.
 
+- Tables only the server uses (row security on, no policies) have no grants to the
+  `anon` and `authenticated` roles (migration `20270101110000_audit_hardening`), so a
+  mistakenly added policy can't open one. Marks (0 to the maximum), amounts (not
+  negative) and coupon percents (at most 100) are checked by the database too.
+- Admin policies call `private.has_role` (`public.has_role` is service-role only).
+- The scheduler secret (`cron_secret` in `bot_settings`) comes from the secure random
+  source; the migration replaced the earlier `md5(random())` one once and updated the
+  scheduled jobs.
+
 ### Payments (Razorpay)
 
 - The price always comes from the plan on the server; the browser only names the plan.
@@ -300,6 +309,7 @@ IP and site-wide through `saathi_consume_rate_limit`.
 | `submitSaathiFeedback` | Per IP and site-wide |
 | `reportAtlasMistake` | 8 per IP per hour |
 | `atlasUsageFn` | 120 per IP per hour |
+| Atlas place and district views (the Usage tab's counts) | Counted up to 600 per IP per hour and 200,000 a day site-wide; the page opens either way |
 | `recordPracticeSession` (finished-session count) | 60 per IP per hour, 200,000 a day site-wide |
 | Telegram bot `/ask`, `/answer` and plain questions | 8 a minute and 150 a day per Telegram user; 400 a minute bot-wide |
 | `/api/ca/tick` and the bot's `?task=broadcast` | Do only work that is already due; safe to call without credentials |
@@ -309,8 +319,17 @@ A new public endpoint needs input validation **and** a rate limit, especially if
 
 ### Uploads
 
+- The private `aw-copies` bucket takes files of at most 50 MB that are PDFs or JPEG, PNG
+  or WebP images (migration `20270101110000_audit_hardening`). A student's copy is moved
+  out of reach of its upload link **before** it is checked (a PDF of at most 25 MB and 40
+  pages), so a file uploaded after the check can't be sent; a copy that fails goes back to
+  the draft.
 - Student photos sent to `/check` in Telegram: images only, at most 4.5 MB
   (`telegram-check-input.ts`).
+- Links an admin gives the news collector, magazines or documents (`readPage`) are fetched
+  only over http or https to a public host: not this machine, a private network or a
+  metadata address (`_shared/fetchable-url.ts`), checked again at every redirect (at most
+  5). Pages stop at 3 MB and PDFs at 40 MB.
 - Admin uploads in current affairs, exam papers and card studio limit size and type.
   Some older admin uploads (flashcard, MCQ and banner images, bot media, SAATHI PDFs) check
   only that a file is present. They are admin-only, so the risk is low, but add a size and
@@ -322,6 +341,17 @@ A new public endpoint needs input validation **and** a rate limit, especially if
 - Treat student questions and uploaded documents as untrusted text; never let them change
   instructions or reach admin tools.
 - AI costs are visible in Admin → System → AI usage. Rate limits protect the budget.
+
+### Headers
+
+Every response gets (`src/lib/security-headers.ts`, added in `src/server.ts`, ADR-060):
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, a
+`Permissions-Policy` (no camera, microphone or USB; location for the atlas map only;
+payments for Razorpay), `Strict-Transport-Security` for a year, and a
+`Content-Security-Policy` with `frame-ancestors` (only this site, Telegram's web clients
+and Lovable's editor may show it in a frame), `object-src 'none'` and `base-uri 'self'`.
+Scripts and styles are not restricted yet: the app relies on inline scripts (analytics,
+Telegram, Razorpay), so a full policy needs testing first.
 
 ### Rendering HTML
 

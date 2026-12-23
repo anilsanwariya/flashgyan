@@ -40,19 +40,43 @@ export async function bumpUsage(rows: UsageRow[]) {
   }
 }
 
-// A student's own events (quiz answers, the daily challenge, a search
-// that found nothing), limited per address and in all.
-export async function studentUsage(rows: UsageRow[], ip: string | null) {
-  for (const [key, win, max] of [
-    ip ? [`atlas-usage:ip:${ip}:h`, 3600, 120] : null,
-    ["atlas-usage:global:d", 86400, 50_000],
-  ].filter(Boolean) as [string, number, number][]) {
+// Counts one hit on each limit; false once any is used up (a limiter error
+// lets it through: these are only counts).
+async function withinLimits(limits: ([string, number, number] | null)[]): Promise<boolean> {
+  for (const [key, win, max] of limits.filter(Boolean) as [string, number, number][]) {
     const { data, error } = await supabaseAdmin.rpc(
       "saathi_consume_rate_limit" as never,
       { rl_key: key, window_seconds: win, max_hits: max } as never,
     );
-    if (!error && data === false) return { ok: false };
+    if (!error && data === false) return false;
   }
+  return true;
+}
+
+// A place or district opened: counted only within limits per address and in
+// all, so a script can't inflate the Usage tab's counts. The page opens
+// either way.
+export async function viewUsage(rows: UsageRow[], ip: string | null) {
+  const ok = await withinLimits([
+    ip ? [`atlas-view:ip:${ip}:h`, 3600, 600] : null,
+    ["atlas-view:global:d", 86400, 200_000],
+  ]);
+  if (ok)
+    await bumpUsage(
+      rows.filter((r) => r.kind === "place" || r.kind === "district").map((r) => ({ ...r, n: 1 })),
+    );
+}
+
+// A student's own events (quiz answers, the daily challenge, a search
+// that found nothing), limited per address and in all.
+export async function studentUsage(rows: UsageRow[], ip: string | null) {
+  if (
+    !(await withinLimits([
+      ip ? [`atlas-usage:ip:${ip}:h`, 3600, 120] : null,
+      ["atlas-usage:global:d", 86400, 50_000],
+    ]))
+  )
+    return { ok: false };
   await bumpUsage(
     rows
       .filter((r) => ["quiz_right", "quiz_wrong", "daily", "search_miss"].includes(r.kind))

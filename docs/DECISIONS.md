@@ -1191,3 +1191,32 @@ the evaluators and mentors who checked that student's copies or took their calls
 **Consequence:** until the migration is run in Lovable's SQL editor, "Delete my account"
 says it isn't available yet and deletes nothing. An admin who deletes a user from the
 Supabase dashboard after the migration keeps that user's invoices and pay records.
+
+## ADR-060: Headers, upload limits and database checks (23 December 2026)
+
+**Decision:**
+- Every response carries security headers (`src/lib/security-headers.ts`). The enforced
+  Content Security Policy only limits framing (this site, Telegram's web clients and
+  Lovable's editor), plugins and `<base>`; scripts and styles stay unrestricted for now.
+  Strict-Transport-Security leaves out subdomains.
+- `submitCopy` moves a student's upload out of reach of its link before checking it, and
+  puts it back if the check or a limit fails.
+- `readPage` fetches only public http(s) links, follows redirects itself (each checked,
+  at most 5), and reads at most 3 MB of a page or 40 MB of a PDF.
+- Atlas place and district views are counted within per-address and site-wide limits.
+- Migration `20270101110000_audit_hardening`: the `aw-copies` bucket's size and type
+  limits; CHECK constraints on marks, amounts, coupon percents and payout items (added
+  `NOT VALID`, validated when existing rows pass); no `anon`/`authenticated` grants on
+  tables with row security and no policies; the four bot admin policies on
+  `private.has_role`; a new scheduler secret from the secure random source, written into
+  the scheduled jobs, once.
+
+**Reason:** the security audit of 23 December 2026 found no security headers, a window in
+which a student could replace a checked copy before it was sent, no database limits on
+uploads or values, server-only tables still granted to the public keys, broken bot
+policies, a guessable scheduler secret, an admin link reader that would fetch internal
+addresses without a size limit, and atlas counters anyone could inflate.
+
+**Consequence:** the app can no longer be shown in a frame on other sites. A copy file
+uploaded with a type other than PDF or an image is refused by storage. If some existing
+rows break a new check, the migration says so and the check covers new rows only.
