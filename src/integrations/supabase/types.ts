@@ -736,6 +736,33 @@ export type Database = {
           },
         ]
       }
+      aw_coupon_claims: {
+        Row: {
+          coupon_id: string
+          created_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          coupon_id: string
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          coupon_id?: string
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "aw_coupon_claims_coupon_id_fkey"
+            columns: ["coupon_id"]
+            isOneToOne: false
+            referencedRelation: "aw_coupons"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       aw_coupons: {
         Row: {
           active: boolean
@@ -856,7 +883,7 @@ export type Database = {
           id: string
           paid_at: string | null
           payout_id: string | null
-          staff_id: string
+          staff_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -867,7 +894,7 @@ export type Database = {
           id?: string
           paid_at?: string | null
           payout_id?: string | null
-          staff_id: string
+          staff_id?: string | null
         }
         Update: {
           amount_paise?: number
@@ -877,7 +904,7 @@ export type Database = {
           id?: string
           paid_at?: string | null
           payout_id?: string | null
-          staff_id?: string
+          staff_id?: string | null
         }
         Relationships: [
           {
@@ -1072,7 +1099,7 @@ export type Database = {
           period_from: string
           period_to: string
           reference: string
-          staff_id: string
+          staff_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1084,7 +1111,7 @@ export type Database = {
           period_from: string
           period_to: string
           reference?: string
-          staff_id: string
+          staff_id?: string | null
         }
         Update: {
           amount_paise?: number
@@ -1095,7 +1122,7 @@ export type Database = {
           period_from?: string
           period_to?: string
           reference?: string
-          staff_id?: string
+          staff_id?: string | null
         }
         Relationships: []
       }
@@ -1472,7 +1499,7 @@ export type Database = {
           starts_at: string | null
           status: string
           updated_at: string
-          user_id: string
+          user_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1496,7 +1523,7 @@ export type Database = {
           starts_at?: string | null
           status?: string
           updated_at?: string
-          user_id: string
+          user_id?: string | null
         }
         Update: {
           amount_paise?: number
@@ -1519,7 +1546,7 @@ export type Database = {
           starts_at?: string | null
           status?: string
           updated_at?: string
-          user_id?: string
+          user_id?: string | null
         }
         Relationships: [
           {
@@ -5728,6 +5755,28 @@ export type Database = {
         Args: { p_series: string; p_sub: string }
         Returns: string
       }
+      aw_claim_coupon: {
+        Args: { p_coupon: string; p_limit: boolean; p_user: string }
+        Returns: string
+      }
+      aw_forget_user: { Args: { p_user: string }; Returns: undefined }
+      aw_send_daily: {
+        Args: {
+          p_copy: string
+          p_count: number
+          p_limit: number
+          p_pages: number
+          p_parts: Json
+          p_path: string
+          p_since: string
+          p_user: string
+        }
+        Returns: string
+      }
+      aw_unclaim_coupon: {
+        Args: { p_coupon: string; p_user: string }
+        Returns: undefined
+      }
       aw_use_coupon: {
         Args: { p_coupon: string; p_limit: boolean }
         Returns: boolean
@@ -6064,6 +6113,10 @@ export type Database = {
         Returns: Json
       }
       saathi_normalize_question: { Args: { q: string }; Returns: string }
+      saathi_release_rate_limit: {
+        Args: { rl_key: string }
+        Returns: undefined
+      }
     }
     Enums: {
       app_role: "admin"
