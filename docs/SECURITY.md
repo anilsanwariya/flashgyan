@@ -334,7 +334,7 @@ All 20 checks on the code (not the live site or dashboards):
 | XSS | Fixed: SAATHI admin panel rendered uploaded text as raw HTML (`rehype-raw`); admin preview frames now sandboxed; public atlas map colours validated |
 | Rate limiting | Fixed: the Telegram bot's `/ask` and `/answer` had no limit |
 | Telegram signature and webhook secret | Fixed: compared in constant time |
-| Vulnerable dependencies | **Open:** `seroval` (via TanStack; server-function decoding), `pdfjs-dist` (script execution from a malicious PDF), `xlsx` 0.18.5, `@xmldom/xmldom`, `mermaid`/`dompurify`, `zod` 3. Upgrade through Lovable, since `bun.lock` points at its mirror. Build-only tools (`vite`, `shell-quote`, `postcss`…) don't run on the live site |
+| Vulnerable dependencies | **Partially fixed 23 December 2026 (ADR-056):** the vulnerable `seroval`/`seroval-plugins` and `dompurify` overrides were removed and their locked copies updated; `pdfjs-dist` is 6.5.438 and `xlsx` is SheetJS's CDN build 0.20.3. **Still open:** `@xmldom/xmldom` (via Mammoth), `es-toolkit` (via Mermaid), `zod` 3 and other advisories reported by the dependency scanner. The scanner cannot check the CDN-versioned SheetJS package. Build-only tools (`vite`, `shell-quote`, `postcss`…) don't run on the live site |
 | Multi-factor authentication | **Fixed 5 November 2026:** admins need an authenticator-app code (TOTP), enforced in the sign-in page, every admin server function and the database's `has_role` |
 | Admin sessions in `localStorage` | Accepted (Supabase default); keep XSS out and add a CSP |
 | Security headers | **Open:** no Content-Security-Policy, `X-Frame-Options` or HSTS |

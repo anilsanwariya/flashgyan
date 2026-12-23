@@ -1085,3 +1085,21 @@ both projects use the same Gemini model.
 which are admin content; the secret is only in the two projects' server secrets. Nothing a
 student wrote is in the export (no `saathi_blueprint_scores`, no analysis errors). Once RAS
 Bandhu runs the Mains check, edits made here no longer reach it unless it imports again.
+
+## ADR-056: Document and spreadsheet dependencies use patched releases (23 December 2026)
+
+**Decision:** remove the old `seroval`, `seroval-plugins` and `dompurify` overrides so
+TanStack and Mermaid can resolve patched releases. Use `pdfjs-dist` ^6.5.438, Mermaid
+^11.16.1 and Mammoth ^1.12.3. Install SheetJS from its pinned 0.20.3 CDN tarball
+(`https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`) rather than the stale 0.18.5 npm
+release.
+
+**Reason:** these versions address the requested security advisories while preserving the
+existing PDF, diagram, Word and spreadsheet APIs. SheetJS distributes its current builds
+through its own CDN.
+
+**Consequence:** keep the SheetJS CDN URL pinned; replacing it with an npm version would
+restore the old vulnerable line. The dependency scanner reports that it cannot check this
+URL package, so its installed version must be inspected directly. PDF text extraction and
+canvas rendering, Mermaid SVG rendering, Word conversion and both knowledge and MCQ
+spreadsheet imports were exercised with local fixtures after the upgrade.
