@@ -77,7 +77,11 @@ function must check the role** (checked for every function on 14 December 2026).
 - A purchase starts only after its signature checks out: checkout's
   `order_id|payment_id` signed with `RAZORPAY_KEY_SECRET`, or the webhook body signed
   with `RAZORPAY_WEBHOOK_SECRET` (`src/lib/razorpay.ts`, compared in constant time). The
-  webhook also checks the amount paid against the order.
+  webhook also checks the amount paid against the order; a mismatch never starts the plan,
+  is logged and answered 200 so Razorpay doesn't retry it. Webhook bodies over 256 KB get
+  413 before being read whole.
+- Orders are made with `payment_capture: 1`, and a student can start at most 10 checkouts
+  an hour (`aw-order:<user>`).
 - Starting a plan is once only: the row moves from pending to active in one conditional
   update, and credits have a unique grant per purchase and kind, so checkout and the
   webhook arriving together can't double anything.
@@ -86,8 +90,12 @@ function must check the role** (checked for every function on 14 December 2026).
 - Refunds are made by hand in Razorpay, then recorded in Admin → Sales, which ends the plan.
 - A coupon is checked again on the server when the order starts (the price shown before
   is only a preview), and the order is made for the price after it, so the webhook's amount
-  check covers the discount. A coupon that makes a purchase free claims its use within the
-  limit in one conditional update before the plan starts; a paid one counts after payment.
+  check covers the discount. A coupon's uses are counted by `aw_claim_coupon` under a lock on
+  the coupon, with one `aw_coupon_claims` row per student for a once-per-student coupon
+  (ADR-058): a free plan claims within the limits before it starts (and gives the claim back
+  if it fails to start), so taps at the same moment can't start several free plans; a paid
+  one counts after payment. Unpaid orders from the last 30 minutes hold a use of a limited
+  coupon, so its last use isn't sold twice.
 - Invoices are made on the server for the student's own paid purchases only (the admin's
   download checks the admin role and authenticator). Seller details, coupons and invoice
   counters are service role only.
@@ -102,12 +110,17 @@ function must check the role** (checked for every function on 14 December 2026).
   path that upload link can't write to, so a sent copy can't be swapped.
 - Limits are checked on the server: today's questions for the student's plans only, the
   day's answer count, one copy per question, and one paper credit spent per full answer
-  sheet (a unique row per copy; a race that overspends gives the credit back).
+  sheet (a unique row per copy; a race that overspends gives the credit back). A daily copy
+  counts against the day it was started (also when sent in the half hour after midnight),
+  and is counted and sent in one step by `aw_send_daily`, one send at a time per student,
+  so copies sent together can't pass the day's limit (ADR-058).
 
 - Re-evaluation requests are in `aw_reevals` (service role only). A student asks only for
   their own checked copy (the server checks the owner, the 7-day window and once per copy,
   with a unique copy id); only active mentors list and answer them. A new checked PDF must
   be uploaded under that copy's code, and the earlier file's path is kept on the request.
+  When answering fails, only a new upload is removed, never a file the copy or an earlier
+  answer already uses.
   Answering is once only (a conditional update from open), so two mentors can't both
   change the marks.
 - A daily copy's question count comes from the student's per-file counts, checked on the
@@ -135,7 +148,9 @@ function must check the role** (checked for every function on 14 December 2026).
   accounts and plan dates) come only through an admin server function (role with MFA).
 - Staff payouts (`aw_payouts`) are service role only. Previews, marking paid, history and
   the CSV files go through admin server functions (role with MFA); a staff member sees
-  only their own payouts on the checking page. CSV cells that a spreadsheet would run as a
+  only their own payouts on the checking page. Marking paid marks only earnings from up to
+  when the admin's screen was read, so work that comes in meanwhile waits for the next
+  payout. CSV cells that a spreadsheet would run as a
   formula (starting with `=`, `+`, `-`, `@`) get a leading apostrophe, since names, topics
   and references are typed by people.
 - A student's progress is shown to staff only from a copy they can see in full (the
@@ -247,8 +262,10 @@ SAATHI ask and check (`/api/saathi/ask`, `/api/saathi/check`) validate a student
 session before parsing the body or starting any work. `saathiQuiz` uses
 `requireSupabaseAuth`. Inside Telegram, the browser obtains a session for the account
 linked to the signed Telegram user, creating a Telegram-only account on the first AI
-action when needed. These endpoints keep their per-IP and site-wide limits through
-`saathi_consume_rate_limit`.
+action when needed. Their limits follow the signed-in account (`user:<id>`), not the IP
+address, plus the site-wide ceilings, through `saathi_consume_rate_limit`. An answer check
+takes its place in the day's allowance before the AI runs and gives it back if the check
+doesn't finish (`saathi_release_rate_limit`), so checks started together can't pass it.
 
 ### The knowledge bridge (RAS Bandhu)
 

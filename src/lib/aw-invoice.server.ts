@@ -81,7 +81,15 @@ export async function quoteCoupon(
     if (e) fail(e);
     usedByStudent = Boolean(count);
   }
-  const problem = couponProblem(coupon, { planId, now: new Date(), usedByStudent });
+  // Unpaid orders other students opened just now hold uses of a limited coupon.
+  const held =
+    coupon.max_uses !== null && coupon.uses < coupon.max_uses
+      ? await pendingUses(coupon.id, userId)
+      : 0;
+  const problem = couponProblem(
+    { ...coupon, uses: coupon.uses + held },
+    { planId, now: new Date(), usedByStudent },
+  );
   if (problem) throw new Error(problem);
   const discount = couponDiscount(coupon, price);
   return {
@@ -93,15 +101,59 @@ export async function quoteCoupon(
   };
 }
 
-// Counts a coupon's use. A free purchase claims it within the limit first; a
-// paid one is counted after payment, whatever the count by then.
-export async function countCouponUse(couponId: string, withinLimit: boolean): Promise<boolean> {
-  const { data, error } = await db.rpc("aw_use_coupon", {
+// Orders opened this recently and not yet paid hold a use of a limited coupon.
+const PENDING_HOLD_MINUTES = 30;
+
+// Other students' unpaid orders with this coupon from the last half hour, so a
+// coupon with one use left isn't sold to several students checking out at once.
+async function pendingUses(couponId: string, userId: string): Promise<number> {
+  const since = new Date(Date.now() - PENDING_HOLD_MINUTES * 60_000).toISOString();
+  const { count, error } = await db
+    .from("aw_subscriptions")
+    .select("id", { count: "exact", head: true })
+    .eq("coupon_id", couponId)
+    .eq("status", "pending")
+    .neq("user_id", userId)
+    .gte("created_at", since);
+  if (error) fail(error);
+  return count ?? 0;
+}
+
+// A database function that isn't there yet (its migration hasn't run).
+const missingFunction = (e: { code?: string; message?: string }) =>
+  e.code === "PGRST202" || /could not find the function|does not exist/i.test(e.message ?? "");
+
+export type CouponClaim = "ok" | "used_up" | "already_used" | "not_found";
+
+// Counts a student's use of a coupon in one database step (migration
+// 20270101090000_audit_money_limits). A free plan claims it within its limits
+// first: refused when used up or, for a once-per-student coupon, already
+// claimed by this student. A paid one is counted after payment, whatever the
+// count by then. Before the migration runs, aw_use_coupon counts it (limit only).
+export async function claimCouponUse(
+  couponId: string,
+  userId: string,
+  withinLimit: boolean,
+): Promise<CouponClaim> {
+  const { data, error } = await db.rpc("aw_claim_coupon", {
+    p_coupon: couponId,
+    p_user: userId,
+    p_limit: withinLimit,
+  });
+  if (!error) return data as CouponClaim;
+  if (!missingFunction(error)) fail(error);
+  const { data: counted, error: oldError } = await db.rpc("aw_use_coupon", {
     p_coupon: couponId,
     p_limit: withinLimit,
   });
-  if (error) fail(error);
-  return Boolean(data);
+  if (oldError) fail(oldError);
+  return counted === true ? "ok" : "used_up";
+}
+
+// Gives back a free plan's claim when the plan couldn't be started. Best effort.
+export async function unclaimCouponUse(couponId: string, userId: string) {
+  const { error } = await db.rpc("aw_unclaim_coupon", { p_coupon: couponId, p_user: userId });
+  if (error && !missingFunction(error)) console.error("aw unclaim coupon:", error.message);
 }
 
 // After a payment: counts its coupon and gives it an invoice number. Best
@@ -110,11 +162,11 @@ export async function afterPaid(subId: string) {
   try {
     const { data } = await db
       .from("aw_subscriptions")
-      .select("coupon_id")
+      .select("coupon_id, user_id")
       .eq("id", subId)
       .maybeSingle();
-    const couponId = (data as { coupon_id: string | null } | null)?.coupon_id;
-    if (couponId) await countCouponUse(couponId, false);
+    const row = data as { coupon_id: string | null; user_id: string | null } | null;
+    if (row?.coupon_id && row.user_id) await claimCouponUse(row.coupon_id, row.user_id, false);
     await invoiceNumber(subId, new Date());
   } catch (e) {
     console.error("aw afterPaid", e instanceof Error ? e.message : e);

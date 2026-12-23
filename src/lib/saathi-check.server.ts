@@ -59,8 +59,8 @@ const checkSchema = z.object({
 });
 
 // Telegram users are counted by their Telegram id, shared with the bot (where
-// the private chat id is the user id); everyone else by IP.
-async function checker(request: Request, initData?: string): Promise<string> {
+// the private chat id is the user id); everyone else by their account.
+async function checker(request: Request, userId: string, initData?: string): Promise<string> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (initData && token) {
     const { verifyInitData } = await import("@/lib/telegram-init-data.server");
@@ -72,7 +72,7 @@ async function checker(request: Request, initData?: string): Promise<string> {
       // fall back to IP
     }
   }
-  return `ip:${clientIp(request) ?? "unknown"}`;
+  return userId ? `user:${userId}` : `ip:${clientIp(request) ?? "unknown"}`;
 }
 
 async function checksUsed(key: string): Promise<number> {
@@ -89,7 +89,28 @@ function jsonError(message: string, status: number) {
   return Response.json({ error: message }, { status });
 }
 
-export async function handleSaathiCheck(request: Request): Promise<Response> {
+// Counts one check against the day's allowance before it runs; false when the
+// allowance is used up. A limiter error lets the check through.
+async function takeCheck(key: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin.rpc(
+    "saathi_consume_rate_limit" as never,
+    { rl_key: key, window_seconds: 172_800, max_hits: CHECK_DAILY_LIMIT } as never,
+  );
+  if (error) console.error("saathi check count:", error.message);
+  return error ? true : data !== false;
+}
+
+// Gives back a check that was counted but didn't finish (migration
+// 20270101090000_audit_money_limits; before it runs, the check stays counted).
+async function giveBackCheck(key: string) {
+  const { error } = await supabaseAdmin.rpc(
+    "saathi_release_rate_limit" as never,
+    { rl_key: key } as never,
+  );
+  if (error && error.code !== "PGRST202") console.error("saathi check give back:", error.message);
+}
+
+export async function handleSaathiCheck(request: Request, userId = ""): Promise<Response> {
   let input: z.infer<typeof checkSchema>;
   try {
     input = checkSchema.parse(await request.json());
@@ -102,7 +123,7 @@ export async function handleSaathiCheck(request: Request): Promise<Response> {
 
   const [locked, allowed] = await Promise.all([
     isSaathiLocked(),
-    consumeSaathiRateLimit(request, "check-req"),
+    consumeSaathiRateLimit(request, "check-req", userId),
   ]);
   if (locked) return jsonError("SAATHI is coming soon!", 403);
   if (!allowed) return jsonError("Too many requests. Please wait a minute and try again.", 429);
@@ -110,9 +131,10 @@ export async function handleSaathiCheck(request: Request): Promise<Response> {
   const apiKey = process.env.LOVABLE_API_KEY;
   if (!apiKey) return jsonError("SAATHI is not configured.", 500);
 
-  const key = checkCounterKey(await checker(request, input.initData));
-  const used = await checksUsed(key);
-  if (used >= CHECK_DAILY_LIMIT) {
+  const key = checkCounterKey(await checker(request, userId, input.initData));
+  // Counted before the check runs, so checks started at the same moment can't
+  // all get past the day's allowance; given back if it doesn't finish.
+  if (!(await takeCheck(key))) {
     return jsonError(
       `You've used today's ${CHECK_DAILY_LIMIT} answer checks. Come back tomorrow!`,
       429,
@@ -130,6 +152,7 @@ export async function handleSaathiCheck(request: Request): Promise<Response> {
         }
       };
       const ping = setInterval(() => emit({ type: "ping" }), 15_000);
+      let finished = false;
       try {
         const outcome = await checkAnswer({
           apiKey,
@@ -156,18 +179,15 @@ export async function handleSaathiCheck(request: Request): Promise<Response> {
           return;
         }
         // Only a finished check counts towards the day's allowance.
-        const { error } = await supabaseAdmin.rpc(
-          "saathi_consume_rate_limit" as never,
-          { rl_key: key, window_seconds: 172_800, max_hits: CHECK_DAILY_LIMIT } as never,
-        );
-        if (error) console.error("saathi check count:", error.message);
+        finished = true;
+        const used = await checksUsed(key);
         const r = outcome.result;
         emit({
           type: "done",
           result: r,
           transcript: outcome.transcript,
           length: lengthNote(r.words, r.wordLimit, r.language === "Hindi"),
-          left: Math.max(0, CHECK_DAILY_LIMIT - used - 1),
+          left: Math.max(0, CHECK_DAILY_LIMIT - used),
         });
       } catch (e) {
         console.error("saathi check:", e);
@@ -180,6 +200,7 @@ export async function handleSaathiCheck(request: Request): Promise<Response> {
         });
       } finally {
         clearInterval(ping);
+        if (!finished) await giveBackCheck(key);
         try {
           controller.close();
         } catch {

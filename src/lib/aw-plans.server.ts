@@ -11,11 +11,34 @@ import {
   webhookSignatureValid,
 } from "@/lib/razorpay";
 import { isPlaceholderEmail } from "../../supabase/functions/_shared/tg-link.ts";
-import { afterPaid, quoteCoupon, salesExtras, countCouponUse } from "@/lib/aw-invoice.server";
+import {
+  afterPaid,
+  claimCouponUse,
+  quoteCoupon,
+  salesExtras,
+  unclaimCouponUse,
+} from "@/lib/aw-invoice.server";
 import { isRunning, isUpcoming, renewalStart } from "@/lib/aw-renewal";
 
 // The aw_ tables aren't in the generated types until Lovable regenerates them.
 const db = supabaseAdmin as unknown as SupabaseClient;
+
+// Checkouts a student can start an hour (each makes a Razorpay order).
+const ORDERS_PER_HOUR = 10;
+// Razorpay's webhook bodies are a few KB; anything far larger isn't one.
+const WEBHOOK_MAX_BYTES = 256 * 1024;
+const AMOUNT_MISMATCH = "Amount doesn't match";
+
+// Counts one checkout; false once a student has started ORDERS_PER_HOUR this
+// hour. A limiter error lets the checkout through.
+async function orderAllowed(userId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin.rpc(
+    "saathi_consume_rate_limit" as never,
+    { rl_key: `aw-order:${userId}`, window_seconds: 3600, max_hits: ORDERS_PER_HOUR } as never,
+  );
+  if (error) console.error("aw order limit:", error.message);
+  return error ? true : data !== false;
+}
 
 export type Plan = {
   id: string;
@@ -241,6 +264,8 @@ export async function createOrder(
   planId: string,
   couponCode?: string,
 ): Promise<CheckoutOrder | FreeOrder> {
+  if (!(await orderAllowed(userId)))
+    throw new Error("Too many payment attempts. Please wait an hour and try again.");
   const { data: plan, error } = await db
     .from("aw_plans")
     .select(PLAN_COLS)
@@ -279,6 +304,9 @@ export async function createOrder(
       amount,
       currency: "INR",
       receipt: sub.id,
+      // Captured as soon as it's authorised, so a plan never starts on a payment
+      // that is then left uncaptured and refunded by Razorpay.
+      payment_capture: 1,
       notes: { subscription_id: sub.id, plan: p.name, ...(quote ? { coupon: quote.code } : {}) },
     }),
   });
@@ -360,7 +388,9 @@ async function startFree(
   couponId: string,
   couponFields: Record<string, unknown>,
 ): Promise<FreeOrder> {
-  if (!(await countCouponUse(couponId, true))) throw new Error("This coupon has been used up.");
+  const claim = await claimCouponUse(couponId, userId, true);
+  if (claim === "already_used") throw new Error("You've already used this coupon.");
+  if (claim !== "ok") throw new Error("This coupon has been used up.");
   const { data: sub, error } = await withTimes(userId, p, (times) =>
     db
       .from("aw_subscriptions")
@@ -377,7 +407,10 @@ async function startFree(
       .select(SUB_COLS)
       .single(),
   );
-  if (error || !sub) fail(error);
+  if (error || !sub) {
+    await unclaimCouponUse(couponId, userId);
+    fail(error);
+  }
   await grantCredits(sub as Subscription);
   return { free: true, plan_name: p.name };
 }
@@ -397,7 +430,7 @@ async function activate(
   if (error) fail(error);
   if (!found) throw new Error("Unknown order");
   const sub = found as Subscription;
-  if (amount !== undefined && amount !== sub.amount_paise) throw new Error("Amount doesn't match");
+  if (amount !== undefined && amount !== sub.amount_paise) throw new Error(AMOUNT_MISMATCH);
   if (sub.status !== "pending") return withLiveStatus(sub);
 
   const { data: updated, error: upError } = await withTimes(sub.user_id, sub.plan, (times) =>
@@ -456,7 +489,10 @@ export async function confirmPayment(
 export async function handleRazorpayWebhook(request: Request): Promise<Response> {
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
   if (!secret) return new Response("not configured", { status: 503 });
+  if (Number(request.headers.get("content-length") ?? 0) > WEBHOOK_MAX_BYTES)
+    return new Response("too large", { status: 413 });
   const raw = await request.text();
+  if (raw.length > WEBHOOK_MAX_BYTES) return new Response("too large", { status: 413 });
   if (!(await webhookSignatureValid(raw, request.headers.get("x-razorpay-signature"), secret))) {
     return new Response("bad signature", { status: 401 });
   }
@@ -475,6 +511,12 @@ export async function handleRazorpayWebhook(request: Request): Promise<Response>
     // Orders from elsewhere on the same Razorpay account aren't ours: say OK so
     // Razorpay doesn't keep retrying them.
     if (message === "Unknown order") return new Response("not ours");
+    // A paid amount that isn't the order's is never activated; retrying won't
+    // change it, so it's logged for an admin to look at instead.
+    if (message === AMOUNT_MISMATCH) {
+      console.error("razorpay webhook: amount doesn't match order", paid.order_id);
+      return new Response("amount mismatch");
+    }
     console.error("razorpay webhook", message);
     return new Response("error", { status: 500 });
   }

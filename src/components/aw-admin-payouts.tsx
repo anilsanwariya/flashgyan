@@ -86,7 +86,12 @@ export function PayoutsPanel({ onPaid }: { onPaid?: () => void }) {
     setBusy(true);
     try {
       const r = await adminPayOut({
-        data: { ...period, staff_ids: picked.map((s) => s.staff_id), reference },
+        data: {
+          ...period,
+          staff_ids: picked.map((s) => s.staff_id),
+          reference,
+          as_of: preview.data?.as_of,
+        },
       });
       toast.success(
         r.paid.length

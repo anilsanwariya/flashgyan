@@ -777,7 +777,13 @@ export type StaffAdminRow = Staff & {
   work: TeamMember | null;
 };
 
-export async function adminStaff(): Promise<{ ready: boolean; staff: StaffAdminRow[] }> {
+export async function adminStaff(): Promise<{
+  ready: boolean;
+  staff: StaffAdminRow[];
+  // When it was read: marking paid marks only earnings from up to then.
+  as_of?: string;
+}> {
+  const asOf = new Date().toISOString();
   const { data, error } = await db.from("aw_staff").select(STAFF_COLS).order("created_at");
   if (error) {
     if (isMissing(error.message)) return { ready: false, staff: [] };
@@ -806,6 +812,7 @@ export async function adminStaff(): Promise<{ ready: boolean; staff: StaffAdminR
   }[];
   return {
     ready: true,
+    as_of: asOf,
     staff: staff.map((s) => {
       const own = earnings.filter((e) => e.staff_id === s.user_id);
       return {
@@ -883,9 +890,10 @@ export async function saveStaff(input: StaffInput): Promise<Staff> {
 export async function markPaid(
   staffId: string,
   adminId: string | null = null,
+  asOf?: string,
 ): Promise<{ paise: number; copies: number }> {
   const { payAll } = await import("@/lib/aw-payouts.server");
-  return payAll(staffId, adminId);
+  return payAll(staffId, adminId, asOf);
 }
 
 // A copy's student's progress, for the evaluator holding it or any mentor.
