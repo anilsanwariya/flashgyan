@@ -388,6 +388,18 @@ export const publishAtlasDistrict = createServerFn({ method: "POST" })
 
 // ---------- Students (public, read-only) ----------
 
+// A place or district opened, counted within per-address limits (never
+// holding up the page).
+async function countView(rows: { kind: "place" | "district"; ref: string }[]) {
+  try {
+    const { getRequest } = await import("@tanstack/react-start/server");
+    const { clientIp } = await import("@/lib/saathi-ask.server");
+    await (await usage()).viewUsage(rows, clientIp(getRequest()));
+  } catch {
+    // Not counted.
+  }
+}
+
 export const atlasBaseFn = createServerFn({ method: "GET" }).handler(async () =>
   (await server()).atlasBase(),
 );
@@ -399,7 +411,7 @@ export const atlasPlacesFn = createServerFn({ method: "GET" }).handler(async () 
 export const atlasPlaceFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ key: z.string().min(2).max(200) }).parse(d))
   .handler(async ({ data }) => {
-    void (await usage()).bumpUsage([{ kind: "place", ref: data.key }]);
+    void countView([{ kind: "place", ref: data.key }]);
     return (await server()).atlasPlace(data.key);
   });
 
@@ -409,7 +421,7 @@ export const atlasEntityFactsFn = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     if (data.entity.startsWith("D:"))
-      void (await usage()).bumpUsage([{ kind: "district", ref: data.entity.slice(2) }]);
+      void countView([{ kind: "district", ref: data.entity.slice(2) }]);
     return (await server()).atlasEntityFacts(data.entity);
   });
 
@@ -418,7 +430,7 @@ export const atlasEntityFactsFn = createServerFn({ method: "POST" })
 export const atlasDistrictOutlineFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ district }).parse(d))
   .handler(async ({ data }) => {
-    void (await usage()).bumpUsage([{ kind: "district", ref: data.district }]);
+    void countView([{ kind: "district", ref: data.district }]);
     return (await server()).atlasDistrictOutline(data.district);
   });
 
@@ -437,7 +449,7 @@ export const atlasNotesThemeFn = createServerFn({ method: "POST" })
 export const atlasDistrictFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ district }).parse(d))
   .handler(async ({ data }) => {
-    void (await usage()).bumpUsage([{ kind: "district", ref: data.district }]);
+    void countView([{ kind: "district", ref: data.district }]);
     return (await server()).atlasDistrictPage(data.district);
   });
 
