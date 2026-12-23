@@ -1164,3 +1164,30 @@ re-evaluation answer could delete the copy's current checked PDF.
 old behaviour (coupons through `aw_use_coupon`, the daily check in server code only, a
 failed check stays counted). Students behind one network no longer share one SAATHI limit;
 each account has its own.
+
+## ADR-059: Students can delete their account; money records stay (23 December 2026)
+
+**Decision:**
+- The account page has "Delete my account". The student types DELETE; the server
+  (`deleteMyAccount`) refuses staff and admins, allows 3 tries an hour, runs
+  `aw_forget_user`, deletes the auth user, then removes the student's copy files
+  (answers, checked copies, earlier checked copies and unsent uploads).
+- Migration `20270101100000_account_deletion` makes `aw_subscriptions.user_id`,
+  `aw_earnings.staff_id` and `aw_payouts.staff_id` nullable with `ON DELETE SET NULL`, so
+  purchases (and their invoices) and staff pay are kept. Admin lists show "Deleted
+  account"; renewals and reminders skip them; payouts skip earnings without a person.
+  An earning's link to the copy or call it was for is cleared (not cascaded) when the
+  student's copy or call is deleted, so evaluators' and mentors' pay, paid or not, stays.
+- `aw_forget_user` deletes unpaid orders and unused link codes, and for the Telegram
+  linked to the account its profile, bot sessions, bot user row and events, and SAATHI
+  chat memory. Rate-limit counters stay until swept (two days), so deleting and remaking a
+  Telegram-only account doesn't reset the day's answer checks.
+
+**Reason:** the security audit of 23 December 2026 found there was no way for a student to
+delete their account, and that deleting a user (for example from the Supabase dashboard)
+deleted their purchases, invoices and staff earnings with them, including the earnings of
+the evaluators and mentors who checked that student's copies or took their calls.
+
+**Consequence:** until the migration is run in Lovable's SQL editor, "Delete my account"
+says it isn't available yet and deletes nothing. An admin who deletes a user from the
+Supabase dashboard after the migration keeps that user's invoices and pay records.

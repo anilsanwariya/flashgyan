@@ -55,8 +55,11 @@ async function inPieces<T>(
 
 type Person = { name: string; role: string; phone: string; account: string };
 
-async function people(ids: string[]): Promise<Map<string, Person>> {
-  const unique = [...new Set(ids)];
+// A short id for someone without a name; a deleted account has none (ADR-059).
+const shortId = (id: string | null) => (id ? id.slice(0, 8) : "Deleted account");
+
+async function people(ids: (string | null)[]): Promise<Map<string, Person>> {
+  const unique = [...new Set(ids)].filter((id): id is string => Boolean(id));
   const [rows, accounts] = await Promise.all([
     inPieces<{ user_id: string; name: string; role: string; phone: string }>(unique, (piece) =>
       db.from("aw_staff").select("user_id, name, role, phone").in("user_id", piece),
@@ -109,7 +112,7 @@ async function toLines(earnings: Earning[], known?: Map<string, Person>): Promis
     return {
       earning_id: e.id,
       staff_id: e.staff_id,
-      staff_name: p?.name ?? e.staff_id.slice(0, 8),
+      staff_name: p?.name ?? shortId(e.staff_id),
       role: p?.role ?? "",
       at: e.created_at,
       work,
@@ -148,6 +151,7 @@ function unpaidIn(start: string, end: string, staffId?: string): Promise<Earning
       .from("aw_earnings")
       .select(EARNING_COLS)
       .is("paid_at", null)
+      .not("staff_id", "is", null)
       .gte("created_at", start)
       .lt("created_at", end);
     if (staffId) q = q.eq("staff_id", staffId);
@@ -182,6 +186,7 @@ export async function payoutPreview(p: Period): Promise<PayoutPreview> {
         .from("aw_earnings")
         .select("amount_paise")
         .is("paid_at", null)
+        .not("staff_id", "is", null)
         .lt("created_at", start)
         .order("id")
         .range(from, to),
@@ -324,7 +329,7 @@ const PAYOUT_COLS = "id, staff_id, period_from, period_to, amount_paise, items, 
 
 async function named(rows: Omit<PayoutRecord, "name">[]): Promise<PayoutRecord[]> {
   const who = await people(rows.map((r) => r.staff_id));
-  return rows.map((r) => ({ ...r, name: who.get(r.staff_id)?.name ?? r.staff_id.slice(0, 8) }));
+  return rows.map((r) => ({ ...r, name: who.get(r.staff_id)?.name ?? shortId(r.staff_id) }));
 }
 
 // The admin's recent payouts; ready is false until the migration runs.

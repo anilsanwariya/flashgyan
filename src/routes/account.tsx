@@ -20,6 +20,7 @@ import {
   telegramWebApp,
   useStudentUser,
 } from "@/hooks/use-student";
+import { DeleteAccountCard } from "@/components/delete-account-card";
 import { linkResultText } from "../../supabase/functions/_shared/tg-link.ts";
 
 export const Route = createFileRoute("/account")({
@@ -443,6 +444,7 @@ function SignedIn() {
           In Telegram you'll be signed in again next time you open the app.
         </p>
       )}
+      <DeleteAccountCard />
     </div>
   );
 }

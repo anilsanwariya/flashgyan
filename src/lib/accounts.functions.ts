@@ -50,3 +50,14 @@ export const unlinkTelegram = createServerFn({ method: "POST" })
     await (await server()).unlinkTelegram(context.userId);
     return { ok: true };
   });
+
+// Deletes the signed-in student's account for good. The student types DELETE to
+// confirm; staff and admins are refused (the admin removes their role first).
+export const deleteAccount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ confirm: z.literal("DELETE") }).parse(d))
+  .handler(async ({ context }) => {
+    const { deleteMyAccount } = await import("@/lib/account-delete.server");
+    await deleteMyAccount(context.userId);
+    return { deleted: true };
+  });
