@@ -73,7 +73,13 @@ export const getBotSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<BotSettingsView> => {
     const admin = await assertAdmin(context.userId);
-    const { data, error } = await admin.from(t("bot_settings")).select("key, value");
+    // Only these keys: bot_settings also holds link codes and other state, and an
+    // unfiltered read is cut off at 1,000 rows.
+    const keys = [...Object.keys(BOT_DEFAULT_TEXTS), "admin_chat_ids", "webhook_secret"];
+    const { data, error } = await admin
+      .from(t("bot_settings"))
+      .select("key, value")
+      .in("key", keys);
     if (error) throw new Error(error.message);
     const rows = (data ?? []) as unknown as { key: string; value: unknown }[];
     const get = (k: string) => rows.find((r) => r.key === k)?.value;
