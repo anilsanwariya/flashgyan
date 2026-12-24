@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Loader2, Trash2, Upload } from "lucide-react";
+import { RasHandoverCard } from "@/components/ras-handover-card";
 
 async function fileToBase64(file: File): Promise<string> {
   const buf = await file.arrayBuffer();
@@ -316,6 +317,8 @@ export function HomePanel() {
           />
         </section>
       )}
+
+      <RasHandoverCard />
 
       {settings && (
         <div className="sticky bottom-4 flex justify-end">

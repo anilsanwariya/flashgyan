@@ -1220,3 +1220,27 @@ addresses without a size limit, and atlas counters anyone could inflate.
 **Consequence:** the app can no longer be shown in a frame on other sites. A copy file
 uploaded with a type other than PDF or an image is refused by storage. If some existing
 rows break a new check, the migration says so and the check covers new rows only.
+
+## ADR-061: Answer writing and SAATHI hand over to RAS Bandhu by a switch (24 December 2026)
+
+**Decision:** RAS Bandhu's TASK-025 is one switch in Admin → Home, stored in `bot_settings`
+(`ras_handover`: on, RAS Bandhu's address, its bot's username), off by default. While it's
+on: `/answer-writing`, `/saathi`, `/checking` and `/account` redirect to the same page on
+RAS Bandhu (307 from the server, or in the browser for pages rendered there); their
+homepage cards and sitemap entries go; the tick stops answer writing reminders and
+late-copy alerts; and the bot answers `/ask`, `/answer`, `/check`, `/copy`, `/reminders`,
+free text sent to SAATHI and answer photos with a link to the RAS Bandhu bot, dropping any
+half-done check or copy, and leaves the copy button off its menu. The admin pages, the
+payment webhook and the API routes (including RAS Bandhu's knowledge bridge) are unchanged.
+A missing or malformed setting, or one without a valid `https://` address, counts as off.
+
+**Reason:** the hand-over must happen on the day rasbandhu.com launches, without waiting
+for a merge and a Lovable publish, and must be reversible at once if RAS Bandhu has a
+problem. `bot_settings` already holds the bot's settings and is readable only on the
+server, so no migration is needed. The homepage's visibility settings are left untouched,
+so turning the hand-over off restores the old homepage.
+
+**Consequence:** copies still waiting for checking on FlashGyan can't be checked once it's
+on (the checking page redirects), so the team finishes or moves them first. Students'
+past purchases, invoices and copies stay in FlashGyan's database for the admin.
+

@@ -1,10 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { redirectIfMoved } from "@/lib/ras-handover";
 import { ArrowLeft, ClipboardCheck, Loader2 } from "lucide-react";
 import { CheckingDesk } from "@/components/aw-checking";
 import { accountHref, useStudentUser } from "@/hooks/use-student";
 
 // Evaluators and mentors check RAS Mains answer copies here.
 export const Route = createFileRoute("/checking")({
+  // TASK-025: moved to RAS Bandhu while the hand-over switch is on.
+  beforeLoad: ({ location }) => redirectIfMoved(location),
   head: () => ({
     meta: [{ title: "Answer checking — FlashGyan" }, { name: "robots", content: "noindex" }],
   }),

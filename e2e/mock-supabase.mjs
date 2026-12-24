@@ -195,6 +195,19 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/health") return send(res, 200, { ok: true });
   // Database function calls so far, for tests that check something was recorded.
   if (url.pathname === "/__rpc") return send(res, 200, rpcCalls);
+  // The RAS Bandhu hand-over switch (TASK-025): /__handover?on=1 turns it on, ?on=0 off.
+  if (url.pathname === "/__handover") {
+    tables.bot_settings =
+      url.searchParams.get("on") === "1"
+        ? [
+            {
+              key: "ras_handover",
+              value: { on: true, site: "https://rasbandhu.com", bot: "RasBandhuBot" },
+            },
+          ]
+        : [];
+    return send(res, 200, { ok: true });
+  }
   if (url.pathname.startsWith("/auth/")) return send(res, 200, {});
   if (!url.pathname.startsWith("/rest/v1/")) return send(res, 200, {});
 

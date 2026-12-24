@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { redirectIfMoved } from "@/lib/ras-handover";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -22,6 +23,8 @@ import { TestSeriesSection } from "@/components/aw-student-series";
 import { MyPurchases } from "@/components/aw-student-purchases";
 
 export const Route = createFileRoute("/answer-writing")({
+  // TASK-025: moved to RAS Bandhu while the hand-over switch is on.
+  beforeLoad: ({ location }) => redirectIfMoved(location),
   head: () => ({
     meta: [
       { title: "RAS Mains Answer Writing — FlashGyan" },

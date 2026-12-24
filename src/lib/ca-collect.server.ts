@@ -212,18 +212,22 @@ export async function tick(origin?: string): Promise<TickResult> {
     } catch (e) {
       console.error("weekly report:", e);
     }
+    // TASK-025: once answer writing has moved to RAS Bandhu, FlashGyan sends neither.
+    const awMoved = (await (await import("@/lib/ras-handover.functions")).readHandover()).on;
     // Answer writing reminders on Telegram (each is sent once).
-    try {
-      await (await import("@/lib/aw-reminders.server")).remindersStep();
-    } catch (e) {
-      console.error("answer writing reminders:", e);
-    }
+    if (!awMoved)
+      try {
+        await (await import("@/lib/aw-reminders.server")).remindersStep();
+      } catch (e) {
+        console.error("answer writing reminders:", e);
+      }
     // Copies waiting too long: alert mentors and the evaluator holding them.
-    try {
-      await (await import("@/lib/aw-late-alerts.server")).lateAlertsStep();
-    } catch (e) {
-      console.error("answer writing late alerts:", e);
-    }
+    if (!awMoved)
+      try {
+        await (await import("@/lib/aw-late-alerts.server")).lateAlertsStep();
+      } catch (e) {
+        console.error("answer writing late alerts:", e);
+      }
     const settings = await settingsNow();
     if (settings.auto_collect && collectionDue(settings.collect_time)) {
       const today = istDate();
