@@ -31,14 +31,18 @@ export const Route = createFileRoute("/sitemap.xml")({
             auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
           },
         );
-        const [{ data: decks, error }, { data: settings }] = await Promise.all([
+        const { readHandover } = await import("@/lib/ras-handover.functions");
+        const [{ data: decks, error }, { data: settings }, handover] = await Promise.all([
           supabase.from("flashcard_decks").select("id"),
           supabase.from("home_settings").select("*").eq("id", 1).maybeSingle(),
+          readHandover(),
         ]);
+        // TASK-025: SAATHI and answer writing moved to RAS Bandhu.
+        const moved = handover.on;
         if (error) console.error("sitemap: could not list decks", error.message);
 
         // Don't advertise SAATHI to search engines while it is locked or hidden.
-        const saathiOff = Boolean(settings?.lock_saathi || settings?.hide_saathi);
+        const saathiOff = moved || Boolean(settings?.lock_saathi || settings?.hide_saathi);
         // The atlas while its card is shown, with every published district page.
         const atlasOff = Boolean((settings as { hide_atlas?: boolean } | null)?.hide_atlas);
         const districts = atlasOff
@@ -76,6 +80,7 @@ export const Route = createFileRoute("/sitemap.xml")({
             });
         // Answer writing while its card is shown (off until its migration adds the column).
         const awOn =
+          !moved &&
           (settings as { hide_answer_writing?: boolean } | null)?.hide_answer_writing === false;
         const entries = [
           ...STATIC_PATHS.filter(

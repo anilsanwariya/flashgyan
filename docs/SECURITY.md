@@ -87,6 +87,11 @@ function must check the role** (checked for every function on 14 December 2026).
 - The scheduler secret (`cron_secret` in `bot_settings`) comes from the secure random
   source; the migration replaced the earlier `md5(random())` one once and updated the
   scheduled jobs.
+- The RAS Bandhu hand-over (ADR-061): `getRasHandover` is public but returns only the
+  switch, RAS Bandhu's address and its bot's username (the server reads the one
+  `ras_handover` row with the service role); `saveRasHandover` is an admin function
+  (`requireAdminMfa`, then the admin role). Redirects only go to an `https://` address with
+  no path, so the setting can't send visitors to a `javascript:` link or another site's page.
 
 ### Payments (Razorpay)
 

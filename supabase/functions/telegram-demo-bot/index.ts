@@ -3,6 +3,7 @@
 // and quiz state in bot_sessions. Public webhook (Telegram calls it directly).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { runTelegramAnswerJob } from "../_shared/telegram-answer-job.ts";
+import { HANDOVER_KEY, isMovedCommand, movedButton, movedText, parseHandover } from "../_shared/ras-handover.ts";
 import { TRIAGE, editCard, nextIndex, parseBiLines, storyCard, summaryCard, triageOrder, type TriageStory } from "../_shared/ca-triage.ts";
 import {
   STYLE_TG,
@@ -169,9 +170,10 @@ function explanationFrom(sections: any): string {
 const CACHE_MS = 60_000;
 let botAdminReady = true;
 
-type BotSettings = BotTexts & { webhook_secret: string | null; cron_secret: string | null };
+// ras_handover: TASK-025's switch (answer writing and SAATHI moved to RAS Bandhu).
+type BotSettings = BotTexts & { webhook_secret: string | null; cron_secret: string | null; [HANDOVER_KEY]: unknown };
 
-const DEFAULT_SETTINGS: BotSettings = { ...BOT_DEFAULT_TEXTS, webhook_secret: null, cron_secret: null };
+const DEFAULT_SETTINGS: BotSettings = { ...BOT_DEFAULT_TEXTS, webhook_secret: null, cron_secret: null, [HANDOVER_KEY]: null };
 
 type BotCommand = {
   command: string;
@@ -230,6 +232,19 @@ async function getSettings(fresh = false): Promise<BotSettings> {
   }
   cache.settings = { at: Date.now(), value };
   return value;
+}
+
+// TASK-025: the hand-over to RAS Bandhu, or null while it's off.
+async function movedToRas() {
+  const h = parseHandover((await getSettings())[HANDOVER_KEY]);
+  return h.on ? h : null;
+}
+
+// Answer writing, checking and SAATHI have moved: say where, and drop any half-done check or copy.
+async function sendMoved(chat_id: number, h: NonNullable<Awaited<ReturnType<typeof movedToRas>>>) {
+  await supabase.from("bot_check_sessions").delete().eq("chat_id", chat_id);
+  await supabase.from("bot_copy_sessions").delete().eq("chat_id", chat_id);
+  await tg("sendMessage", { chat_id, text: movedText(h), reply_markup: { inline_keyboard: [[movedButton(h)]] } });
 }
 
 // Null means the commands table doesn't exist yet (use built-in behaviour).
@@ -392,7 +407,9 @@ async function sendMainMenu(chat_id: number) {
           { text: settings.mcq_button, callback_data: "menu_mcqs" },
         ],
         [{ text: "🔥 Daily quiz / दैनिक क्विज़", callback_data: "daily_menu" }],
-        [{ text: "📝 Send answer copy / कॉपी भेजें", callback_data: "awc_menu" }],
+        ...(parseHandover(settings[HANDOVER_KEY]).on
+          ? []
+          : [[{ text: "📝 Send answer copy / कॉपी भेजें", callback_data: "awc_menu" }]]),
       ],
     },
   });
@@ -1410,6 +1427,9 @@ async function handleCopyText(session: CopySession, text: string) {
 async function handleIncomingFile(message: any) {
   const chat_id: number = message.chat.id;
   if (message.chat.type !== "private") return;
+  // Photos and PDFs are only for answer checks and copies, which moved to RAS Bandhu.
+  const moved = await movedToRas();
+  if (moved) return sendMoved(chat_id, moved);
   const session = await getCopySession(chat_id);
   if (!session) return handleCheckPhoto(message);
   if (session.step === "title") {
@@ -2450,6 +2470,10 @@ async function runCommand(
   ctx: { chat_id: number; user_id: number; isGroup: boolean; languageCode?: string; commands: BotCommand[] },
 ) {
   await logEvent(ctx.chat_id, cmd.command === "start" ? "start" : "command", cmd.command);
+  if (cmd.action === "builtin" && isMovedCommand(null, cmd.builtin)) {
+    const moved = await movedToRas();
+    if (moved) return sendMoved(ctx.chat_id, moved);
+  }
   if (cmd.action === "message") {
     await sendBotMessage(TELEGRAM_TOKEN, ctx.chat_id, messageFrom(cmd), !ctx.isGroup);
     return;
@@ -2611,6 +2635,17 @@ async function handleText(message: any) {
     }
   }
 
+  // TASK-025: answer writing, checking and SAATHI moved to RAS Bandhu.
+  const moved = await movedToRas();
+  if (moved) {
+    const name = parseCommand(text)?.name;
+    const inSession = !isGroup && !name && ((await getCopySession(chat_id)) || (await getCheckSession(chat_id)));
+    if (isMovedCommand(name) || inSession) {
+      await sendMoved(chat_id, moved);
+      return;
+    }
+  }
+
   // Answer writing reminders: /reminders shows them, /reminders on|off changes them.
   const reminders = isGroup ? undefined : remindersCommand(text);
   if (reminders !== undefined) {
@@ -2670,6 +2705,7 @@ async function handleText(message: any) {
   }
   const settings = await getSettings();
   if (settings.free_text_to_saathi) {
+    if (moved) return sendMoved(chat_id, moved);
     await handleSaathiAsk(chat_id, user_id, text);
     return;
   }
@@ -2762,6 +2798,8 @@ Deno.serve(async (req) => {
       if (data.startsWith("lk:")) {
         // Only in a private chat, so the tap is the linking user's own.
         if (cq.message.chat.type === "private") await linkAccountChoice(chat_id, message_id, cq.from, data);
+      } else if ((data.startsWith("awc") || data.startsWith("check_")) && (await movedToRas())) {
+        await sendMoved(chat_id, (await movedToRas())!);
       } else if (data === "awc_menu") {
         await startAnswerCopy(chat_id);
       } else if (data.startsWith("awc:")) {

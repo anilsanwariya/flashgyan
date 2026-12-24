@@ -261,7 +261,14 @@ function Home() {
         </div>
 
         <div className="animate-in fade-in slide-in-from-bottom-6 duration-700 delay-300 fill-mode-both">
-          <FeaturePicker settings={home.settings} />
+          <FeaturePicker
+            settings={
+              // TASK-025: moved to RAS Bandhu.
+              home.moved
+                ? { ...home.settings, hide_saathi: true, hide_answer_writing: true }
+                : home.settings
+            }
+          />
         </div>
 
         <WhyFlashGyan cards={demoCards} />

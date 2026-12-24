@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { redirectIfMoved } from "@/lib/ras-handover";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -46,6 +47,8 @@ import { telegramWebApp, useStudentUser } from "@/hooks/use-student";
 import { saathiAccessToken } from "@/lib/saathi-auth";
 
 export const Route = createFileRoute("/saathi")({
+  // TASK-025: moved to RAS Bandhu while the hand-over switch is on.
+  beforeLoad: ({ location }) => redirectIfMoved(location),
   ssr: false,
   head: () => ({ meta: [{ title: "SAATHI — Ask the knowledge base" }] }),
   component: SaathiChat,

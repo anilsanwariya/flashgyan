@@ -75,7 +75,7 @@ Mains answer writing; one account works on the website and in Telegram.
 
 | Area | What it does |
 | --- | --- |
-| Home page | Banners, call to action, which features show or are locked |
+| Home page | Banners, call to action, which features show or are locked; the RAS Bandhu hand-over switch (ADR-061) |
 | Flashcards, MCQ tests, MCQ practice | Create and edit content |
 | Card studio | Build decks from several books: proofread, split, export to the app |
 | Rajasthan atlas | Places, facts, layers, district overviews, reports from students; import a subject's notes (English + Hindi files from the extraction project) |
@@ -87,6 +87,10 @@ Mains answer writing; one account works on the website and in Telegram.
 | System | AI usage and cost |
 
 ## Out of scope for the website
+
+- Once RAS Bandhu (rasbandhu.com) launches, RAS Mains answer writing, SAATHI, the checking
+  portal and student accounts move there. The admin turns on the hand-over in Admin → Home
+  (ADR-061); until then they stay here.
 
 - Paid study content: it lives in the Android app. The website sells only mentor services
   (RAS Mains answer writing, ADR-031).

@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { redirectIfMoved } from "@/lib/ras-handover";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -24,6 +25,8 @@ import { DeleteAccountCard } from "@/components/delete-account-card";
 import { linkResultText } from "../../supabase/functions/_shared/tg-link.ts";
 
 export const Route = createFileRoute("/account")({
+  // TASK-025: moved to RAS Bandhu while the hand-over switch is on.
+  beforeLoad: ({ location }) => redirectIfMoved(location),
   ssr: false,
   head: () => ({
     meta: [{ title: "Your account — FlashGyan" }, { name: "robots", content: "noindex" }],

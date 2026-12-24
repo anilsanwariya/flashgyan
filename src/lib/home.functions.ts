@@ -51,6 +51,11 @@ function missingColumn(message: string, among: readonly OptionalColumn[]) {
 export type HomeData = {
   banners: HomeBanner[];
   settings: HomeSettings;
+  /**
+   * TASK-025: answer writing and SAATHI have moved to RAS Bandhu, so their cards are hidden
+   * whatever the visibility settings say (which are kept for turning the hand-over off).
+   */
+  moved: boolean;
 };
 
 function publicClient() {
@@ -123,14 +128,17 @@ export const getHomeData = createServerFn({ method: "GET" }).handler(
         cols = cols.filter((c) => c !== missing);
       }
     };
-    const [{ data: banners, error: bErr }, { data: settings, error: sErr }] = await Promise.all([
-      supabase
-        .from("home_banners")
-        .select("id, storage_path, order_index")
-        .order("order_index", { ascending: true })
-        .order("created_at", { ascending: true }),
-      readSettings(),
-    ]);
+    const { readHandover } = await import("@/lib/ras-handover.functions");
+    const [{ data: banners, error: bErr }, { data: settings, error: sErr }, handover] =
+      await Promise.all([
+        supabase
+          .from("home_banners")
+          .select("id, storage_path, order_index")
+          .order("order_index", { ascending: true })
+          .order("created_at", { ascending: true }),
+        readSettings(),
+        readHandover(),
+      ]);
     if (bErr) throw new Error(bErr.message);
     if (sErr) throw new Error(sErr.message);
     return {
@@ -141,6 +149,7 @@ export const getHomeData = createServerFn({ method: "GET" }).handler(
         url: publicUrl(supabase, b.storage_path),
       })),
       settings: { ...DEFAULT_SETTINGS, ...((settings as Partial<HomeSettings> | null) ?? {}) },
+      moved: handover.on,
     };
   },
 );
