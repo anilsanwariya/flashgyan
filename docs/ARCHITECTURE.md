@@ -118,7 +118,17 @@ docs/                     Project documentation (this folder)
   (`client.server.ts`) only after `assertAdmin()`.
 - **Images:** study images are in private buckets; students get signed URLs from server
   functions. Buckets: `flashcard-images`, `mcq-images`, `home-banners`, `bot-media`,
-  `ca-clips`, `ca-magazines`, `exam-papers`.
+  `ca-clips`, `ca-magazines`, `exam-papers`. Flashcard images get one signed link per
+  image, kept for weeks in `bot_settings` (`img_url:<bucket>/<path>`, through
+  `_shared/signed-url-cache.ts`), so browsers reuse what they downloaded (ADR-062).
+  Flashcard, MCQ and banner images are made smaller in the admin's browser before upload
+  (`study-image.ts`: 1600 px, WebP; banners 2000 px) and stored with a one-year cache
+  time; Admin → Home → "Shrink old images" (`shrink-images-card.tsx`,
+  `image-shrink.functions.ts`) does the same for images uploaded earlier.
+- **Bot photos and files:** `sendBotMessage` (`_shared/telegram.ts`) takes a
+  `fileIdCache`; the bot (broadcasts, commands, auto replies) and the admin's test send
+  pass one kept in `bot_settings` (`tg_file:<link>`), so Telegram gets a media link once
+  and its own `file_id` after that (ADR-062).
 - **AI:** every AI text call goes through `saathiComplete` in `_shared/saathi-core.ts`,
   which calls Claude, applies prompt caching and records tokens in `ai_usage`. Keep a
   prompt's first system message identical between calls so the cache works (see AGENTS.md).

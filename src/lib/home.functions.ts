@@ -175,7 +175,7 @@ export const uploadHomeBanner = createServerFn({ method: "POST" })
     const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     const { error: upErr } = await admin.storage
       .from(BUCKET)
-      .upload(path, bytes, { upsert: false, contentType });
+      .upload(path, bytes, { upsert: false, contentType, cacheControl: "31536000" });
     if (upErr) throw new Error(upErr.message);
     const { data: maxRow } = await admin
       .from("home_banners")

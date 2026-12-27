@@ -72,7 +72,11 @@ function must check the role** (checked for every function on 14 December 2026).
 - Policies use `has_role(auth.uid(), 'admin')`; that function is not callable by the
   public.
 - Public catalog reads require the parent's `is_public` flag, and study image buckets are
-  private with signed URLs (`drizzle/migrations/0001`–`0003`; see AGENTS.md).
+  private with signed URLs (`drizzle/migrations/0001`–`0003`; see AGENTS.md). A
+  flashcard image's signed link is reused for up to 30 days and handed out only while
+  at least 7 days remain (ADR-062); the links are kept in `bot_settings`, which only the
+  service role reads. Deleting or replacing an image still removes the file, so its
+  links stop working.
 - The current affairs reader reads `ca_issues` and `ca_items` on the server (they stay
   closed to the anon key) and returns only days whose daily issue is **posted** and not
   taken off the website: a posted issue is the day's public flag. Its text is escaped by
