@@ -1244,3 +1244,30 @@ so turning the hand-over off restores the old homepage.
 on (the checking page redirects), so the team finishes or moves them first. Students'
 past purchases, invoices and copies stay in FlashGyan's database for the admin.
 
+## ADR-062: Files and images are downloaded from storage once, not once per view (27 December 2026)
+
+**Decision:** two changes cut repeat downloads from FlashGyan's storage, the likely bulk of
+its data sent out (about 5 GB since 17 December). (1) The bot keeps the `file_id`
+Telegram returns after sending a photo or file, in `bot_settings` as `tg_file:<link>`,
+and sends that id to everyone after the first person; a kept id Telegram rejects is
+dropped and the link sent again once. (2) Flashcard images get one signed link per image
+for 30 days, kept in memory and in `bot_settings` (`img_url:<bucket>/<path>`), handed out
+again while at least 7 days remain. New flashcard, MCQ and banner images are made
+smaller in the admin's browser before upload (1600 px on the longest side, WebP, JPEG
+where WebP isn't available; banners 2000 px; GIFs and images under 300 KB that fit are
+kept as they are) and stored with a one-year cache time, since every upload has a new
+path. "Shrink old images" in Admin → Home does the same for earlier uploads, through the
+usual upload functions.
+
+**Reason:** a photo or PDF sent by link makes Telegram download it again for each
+person, so a 5 MB file broadcast to 1,000 people can be 5 GB. A new signed link on every
+read made browsers download each image again on every visit, and the homepage demo did
+that for every visitor; full-size phone photos made each of those downloads up to 5 MB.
+`bot_settings` is readable only by the service role and already holds server state, so
+no migration is needed.
+
+**Consequence:** a student can keep using an image link for up to 30 days instead of 7,
+but only for images they could already see; replacing or deleting an image still
+removes its file. MCQ images already stored a long-lived signed link and are unchanged
+apart from the smaller uploads.
+

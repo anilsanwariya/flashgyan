@@ -41,32 +41,25 @@ export type Flashcard = {
 
 // ---------- Signing helpers ----------
 
-async function signImagePath(
-  admin: Awaited<ReturnType<typeof getAdmin>>,
-  imageUrl: string | null,
-): Promise<string | null> {
-  if (!imageUrl) return null;
-  // If it's already a signed URL or absolute URL, keep as-is
-  if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) return imageUrl;
-  const { data, error } = await admin.storage
-    .from("flashcard-images")
-    .createSignedUrl(imageUrl, 60 * 60 * 24 * 7);
-  if (error) return null;
-  return data.signedUrl;
-}
-
 async function getAdmin() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin;
 }
 
+// One signed link per image, kept for weeks (_shared/signed-url-cache.ts), so
+// students' browsers reuse the image they already downloaded.
 async function signMany(rows: { image_url: string | null }[]) {
-  const needs = rows.some((r) => r.image_url && !r.image_url.startsWith("http"));
-  if (!needs) return rows;
+  const isPath = (u: string | null): u is string => !!u && !u.startsWith("http");
+  const paths = rows.map((r) => r.image_url).filter(isPath);
+  if (paths.length === 0) return rows;
   const admin = await getAdmin();
-  return Promise.all(
-    rows.map(async (r) => ({ ...r, image_url: await signImagePath(admin, r.image_url) })),
-  );
+  const { stableSignedUrls } = await import("../../supabase/functions/_shared/signed-url-cache.ts");
+  const client = admin as unknown as Parameters<typeof stableSignedUrls>[0];
+  const urls = await stableSignedUrls(client, "flashcard-images", paths);
+  return rows.map((r) => ({
+    ...r,
+    image_url: isPath(r.image_url) ? (urls.get(r.image_url) ?? null) : r.image_url,
+  }));
 }
 
 // ---------- Public reads ----------
@@ -378,7 +371,7 @@ export const uploadFlashcardImage = createServerFn({ method: "POST" })
     await releaseOldImage(admin, "flashcard-images", "flashcards", data.id, null);
     const { error: upErr } = await admin.storage
       .from("flashcard-images")
-      .upload(path, bytes, { upsert: true, contentType });
+      .upload(path, bytes, { upsert: true, contentType, cacheControl: "31536000" });
     if (upErr) throw new Error(upErr.message);
     const { error: dbErr } = await admin
       .from("flashcards")

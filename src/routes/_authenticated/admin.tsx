@@ -138,6 +138,7 @@ import { SaathiPanel } from "@/components/saathi-panel";
 import { SaathiAnswersPanel } from "@/components/saathi-answers-panel";
 import { CurrentAffairsPanel, type CaSection } from "@/components/current-affairs-panel";
 import { HomePanel } from "@/components/home-panel";
+import { studyImageUpload } from "@/lib/study-image";
 import { AiUsagePanel } from "@/components/ai-usage-panel";
 import { PracticeSessionsPanel } from "@/components/practice-sessions-panel";
 import { AnswerWritingAdmin, type AwSection } from "@/components/aw-admin-panel";
@@ -892,15 +893,9 @@ function CardEditDialog({
     }
     setUploading(true);
     try {
-      const buf = await file.arrayBuffer();
-      const dataBase64 = btoa(new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), ""));
+      // Made light first: every student downloads it.
       const { path, url } = await uploadFn({
-        data: {
-          id: card.id,
-          filename: file.name,
-          contentType: file.type || "application/octet-stream",
-          dataBase64,
-        },
+        data: { id: card.id, ...(await studyImageUpload(file)) },
       });
       setImagePath(path);
       setForm((f) => ({ ...f, image_url: url }));
@@ -1580,15 +1575,9 @@ function QuestionEditDialog({
     if (!file) return;
     setUploading(true);
     try {
-      const buf = await file.arrayBuffer();
-      const dataBase64 = btoa(new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), ""));
+      // Made light first: every student downloads it.
       const { url } = await uploadFn({
-        data: {
-          id: q.id,
-          filename: file.name,
-          contentType: file.type || "application/octet-stream",
-          dataBase64,
-        },
+        data: { id: q.id, ...(await studyImageUpload(file)) },
       });
       setForm((f) => ({ ...f, image_url: url }));
       toast.success("Image uploaded");
@@ -2295,15 +2284,9 @@ function PracticeQuestionEditDialog({
     if (!file) return;
     setUploading(true);
     try {
-      const buf = await file.arrayBuffer();
-      const dataBase64 = btoa(new Uint8Array(buf).reduce((s, b) => s + String.fromCharCode(b), ""));
+      // Made light first: every student downloads it.
       const { url } = await uploadFn({
-        data: {
-          id: q.id,
-          filename: file.name,
-          contentType: file.type || "application/octet-stream",
-          dataBase64,
-        },
+        data: { id: q.id, ...(await studyImageUpload(file)) },
       });
       setForm((f) => ({ ...f, image_url: url }));
       toast.success("Image uploaded");

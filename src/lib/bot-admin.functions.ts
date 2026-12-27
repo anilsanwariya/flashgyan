@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   BOT_DEFAULT_TEXTS,
+  fileIdCache,
   sendBotMessage,
   type BotButton,
   type BotTexts,
@@ -709,16 +710,28 @@ export const sendTestBroadcast = createServerFn({ method: "POST" })
     if (ids.length === 0) {
       throw new Error("Add your Telegram chat id under Messages → Test chat ids first");
     }
-    const results = await Promise.all(
-      ids.map((id) =>
-        sendBotMessage(botToken(), id, {
-          text: data.text,
-          mediaUrl: data.media_url,
-          mediaType: data.media_type,
-          buttons: data.buttons,
-        }),
-      ),
+    // The test send keeps Telegram's file_id too, so the broadcast that
+    // follows sends Telegram's copy instead of the file from storage.
+    const settings = () => admin.from(t("bot_settings"));
+    const files = fileIdCache(
+      async (key) => {
+        const { data: row } = await settings().select("value").eq("key", key).maybeSingle();
+        return (row as { value?: unknown } | null)?.value ?? null;
+      },
+      async (key, value) => {
+        if (value === null) await settings().delete().eq("key", key);
+        else await settings().upsert({ key, value, updated_at: new Date().toISOString() } as never);
+      },
     );
+    const message = {
+      text: data.text,
+      mediaUrl: data.media_url,
+      mediaType: data.media_type,
+      buttons: data.buttons,
+    };
+    // One at a time, so the first send's file_id is used by the rest.
+    const results = [];
+    for (const id of ids) results.push(await sendBotMessage(botToken(), id, message, true, files));
     const failed = results.filter((r) => !r.ok);
     if (failed.length) throw new Error(failed[0].error ?? "Telegram rejected the message");
     return { sent: results.length };

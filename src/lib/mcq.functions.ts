@@ -326,7 +326,7 @@ export const uploadMcqImage = createServerFn({ method: "POST" })
     await releaseOldImage(supabaseAdmin, "mcq-images", "mcq_questions", data.id, null);
     const { error: upErr } = await supabaseAdmin.storage
       .from("mcq-images")
-      .upload(path, bytes, { upsert: true, contentType });
+      .upload(path, bytes, { upsert: true, contentType, cacheControl: "31536000" });
     if (upErr) throw new Error(upErr.message);
     const { data: signed, error: sErr } = await supabaseAdmin.storage
       .from("mcq-images")

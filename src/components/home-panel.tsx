@@ -16,20 +16,8 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, Loader2, Trash2, Upload } from "lucide-react";
 import { RasHandoverCard } from "@/components/ras-handover-card";
-
-async function fileToBase64(file: File): Promise<string> {
-  const buf = await file.arrayBuffer();
-  let binary = "";
-  const bytes = new Uint8Array(buf);
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode.apply(
-      null,
-      bytes.subarray(i, i + chunk) as unknown as number[],
-    );
-  }
-  return btoa(binary);
-}
+import { ShrinkImagesCard } from "@/components/shrink-images-card";
+import { studyImageUpload } from "@/lib/study-image";
 
 export function HomePanel() {
   const qc = useQueryClient();
@@ -45,10 +33,8 @@ export function HomePanel() {
 
   const uploadMut = useMutation({
     mutationFn: async (file: File) => {
-      const dataBase64 = await fileToBase64(file);
-      return uploadFn({
-        data: { filename: file.name, contentType: file.type || "image/jpeg", dataBase64 },
-      });
+      // Shown to every homepage visitor: made light first (wide, so 2000 px).
+      return uploadFn({ data: await studyImageUpload(file, 2000) });
     },
     onSuccess: () => {
       toast.success("Banner uploaded");
@@ -319,6 +305,8 @@ export function HomePanel() {
       )}
 
       <RasHandoverCard />
+
+      <ShrinkImagesCard />
 
       {settings && (
         <div className="sticky bottom-4 flex justify-end">

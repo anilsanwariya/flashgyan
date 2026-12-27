@@ -105,6 +105,7 @@ import {
   BOT_DEFAULT_TEXTS,
   BROADCAST_DELAY_MS,
   clipHtml,
+  fileIdCache,
   mdToTelegramHtml,
   sendBotMessage,
   tgEsc,
@@ -128,6 +129,18 @@ const supabase = createClient(SUPABASE_URL, SERVICE_KEY, {
 });
 
 const TG = `https://api.telegram.org/bot${TELEGRAM_TOKEN}`;
+
+// Photos and files in broadcasts, commands and auto replies are sent by
+// Telegram's own copy after the first send, not downloaded from storage again
+// for every person (kept in bot_settings as tg_file:<link>).
+const fileIds = fileIdCache(
+  async (key) =>
+    (await supabase.from("bot_settings").select("value").eq("key", key).maybeSingle()).data?.value ?? null,
+  async (key, value) => {
+    if (value === null) await supabase.from("bot_settings").delete().eq("key", key);
+    else await supabase.from("bot_settings").upsert({ key, value, updated_at: new Date().toISOString() });
+  },
+);
 
 async function tg(method: string, body: unknown) {
   const r = await fetch(`${TG}/${method}`, {
@@ -2406,7 +2419,7 @@ async function runBroadcastTick(): Promise<{ processed: number; more: boolean }>
         break;
       }
       for (const chat_id of ids) {
-        const res = await sendBotMessage(TELEGRAM_TOKEN, chat_id, messageFrom({ ...b, response_text: b.text }));
+        const res = await sendBotMessage(TELEGRAM_TOKEN, chat_id, messageFrom({ ...b, response_text: b.text }), true, fileIds);
         if (res.ok) b.sent++;
         else if (res.blocked) {
           b.blocked++;
@@ -2475,7 +2488,7 @@ async function runCommand(
     if (moved) return sendMoved(ctx.chat_id, moved);
   }
   if (cmd.action === "message") {
-    await sendBotMessage(TELEGRAM_TOKEN, ctx.chat_id, messageFrom(cmd), !ctx.isGroup);
+    await sendBotMessage(TELEGRAM_TOKEN, ctx.chat_id, messageFrom(cmd), !ctx.isGroup, fileIds);
     return;
   }
   switch (cmd.builtin) {
@@ -2700,7 +2713,7 @@ async function handleText(message: any) {
   if (reply) {
     await logEvent(chat_id, "auto_reply", reply.keywords[0] ?? null);
     await supabase.rpc("bot_auto_reply_hit", { reply_id: reply.id });
-    await sendBotMessage(TELEGRAM_TOKEN, chat_id, messageFrom(reply));
+    await sendBotMessage(TELEGRAM_TOKEN, chat_id, messageFrom(reply), true, fileIds);
     return;
   }
   const settings = await getSettings();

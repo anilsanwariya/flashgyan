@@ -88,8 +88,63 @@ async function callTelegram(token: string, method: string, body: unknown) {
     description?: string;
     error_code?: number;
     parameters?: { retry_after?: number };
+    result?: unknown;
   };
   return { status: res.status, json };
+}
+
+// Telegram keeps its own copy of every photo or file a bot sends and returns
+// its file_id. Sending that id again costs nothing, while sending the file's
+// link makes Telegram download it from our storage again, once per person: a
+// 5 MB PDF broadcast to 1,000 people would be 5 GB of storage traffic.
+// The cache maps a media link to its file_id (kept in bot_settings by callers).
+export type FileIdCache = {
+  get(url: string): Promise<string | null> | string | null;
+  set(url: string, fileId: string): Promise<void> | void;
+  forget?(url: string): Promise<void> | void;
+};
+
+// The file_id Telegram gave a sent photo (its largest size) or document.
+export function sentFileId(result: unknown, mediaType: "photo" | "document"): string | null {
+  const r = result as {
+    photo?: { file_id?: string }[];
+    document?: { file_id?: string };
+  } | null;
+  if (!r) return null;
+  if (mediaType === "photo") {
+    const sizes = Array.isArray(r.photo) ? r.photo : [];
+    return sizes[sizes.length - 1]?.file_id ?? null;
+  }
+  return r.document?.file_id ?? null;
+}
+
+const fileIdKey = (url: string) => `tg_file:${url}`;
+
+// A FileIdCache kept in memory and in a key-value table (bot_settings), so one
+// broadcast, later broadcasts and command replies all reuse the same id.
+// load/save are given by the caller so this file stays free of any client.
+export function fileIdCache(
+  load: (key: string) => Promise<unknown>,
+  save: (key: string, value: string | null) => Promise<void>,
+): FileIdCache {
+  const mem = new Map<string, string | null>();
+  return {
+    async get(url) {
+      if (mem.has(url)) return mem.get(url) ?? null;
+      const v = await load(fileIdKey(url)).catch(() => null);
+      const id = typeof v === "string" && v ? v : null;
+      mem.set(url, id);
+      return id;
+    },
+    async set(url, fileId) {
+      mem.set(url, fileId);
+      await save(fileIdKey(url), fileId).catch(() => undefined);
+    },
+    async forget(url) {
+      mem.set(url, null);
+      await save(fileIdKey(url), null).catch(() => undefined);
+    },
+  };
 }
 
 // Sends one admin-authored message (text, or photo/document with caption, plus
@@ -99,16 +154,20 @@ export async function sendBotMessage(
   chatId: number | string,
   msg: BotMessage,
   privateChat = true,
+  files?: FileIdCache,
 ): Promise<SendResult> {
   const html = mdToTelegramHtml(msg.text ?? "");
   const reply_markup = inlineKeyboard(msg.buttons, privateChat);
   let method = "sendMessage";
   let body: Record<string, unknown>;
+  // The file Telegram already has, when this link was sent before.
+  let cachedId: string | null = null;
   if (msg.mediaUrl && msg.mediaType) {
     method = msg.mediaType === "photo" ? "sendPhoto" : "sendDocument";
+    cachedId = files ? await files.get(msg.mediaUrl) : null;
     body = {
       chat_id: chatId,
-      [msg.mediaType]: msg.mediaUrl,
+      [msg.mediaType]: cachedId ?? msg.mediaUrl,
       caption: html ? clipHtml(html, CAPTION_LIMIT) : undefined,
       parse_mode: "HTML",
       reply_markup,
@@ -125,13 +184,34 @@ export async function sendBotMessage(
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const { status, json } = await callTelegram(token, method, body);
-    if (json.ok) return { ok: true, blocked: false };
+    if (json.ok) {
+      if (files && msg.mediaUrl && msg.mediaType && !cachedId) {
+        const id = sentFileId(json.result, msg.mediaType);
+        if (id) await files.set(msg.mediaUrl, id);
+      }
+      return { ok: true, blocked: false };
+    }
     if (status === 429 && attempt === 0) {
       const wait = Math.min(30, json.parameters?.retry_after ?? 1);
       await new Promise((r) => setTimeout(r, wait * 1000));
       continue;
     }
     const description = json.description ?? `HTTP ${status}`;
+    // A kept file_id Telegram no longer accepts: send the link again (once)
+    // and keep the new id. This retry doesn't use up the rate-limit retry.
+    if (
+      status === 400 &&
+      cachedId &&
+      msg.mediaUrl &&
+      msg.mediaType &&
+      /file|identifier/i.test(description)
+    ) {
+      await files?.forget?.(msg.mediaUrl);
+      body[msg.mediaType] = msg.mediaUrl;
+      cachedId = null;
+      attempt--;
+      continue;
+    }
     const blocked =
       status === 403 ||
       /blocked by the user|user is deactivated|chat not found|bot was kicked/i.test(description);
